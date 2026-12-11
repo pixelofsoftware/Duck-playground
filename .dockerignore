@@ -1,0 +1,8 @@
+.git
+.github
+.duck_build
+build
+var
+docs
+**/__pycache__
+*.pyc

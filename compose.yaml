@@ -1,0 +1,30 @@
+# Duckling Playground on your own computer (macOS, Windows or Linux with Docker):
+#
+#   docker compose up --build -d      # first build downloads and verifies Duckling 0.1-0.3
+#   open http://localhost:8080        # macOS; elsewhere open the address in a browser
+#   docker compose logs -f            # server log
+#   docker compose down               # stop (share links stay in the volume)
+#
+# New Duckling release: rebuild and let the build look for releases newer than toolchains.json:
+#   DUCKLING_SYNC=1 docker compose build --no-cache && docker compose up -d
+services:
+  playground:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      args:
+        DUCKLING_SYNC: ${DUCKLING_SYNC:-0}
+    image: duck-playground
+    # Duckling ships Linux x86-64 binaries only; Apple Silicon runs them through Rosetta.
+    platform: linux/amd64
+    ports:
+      # Only this computer. To let students on the same network in, use "8080:8080".
+      - "127.0.0.1:8080:8080"
+    cap_add:
+      - SYS_ADMIN   # sandbox: every student program gets its own empty network namespace
+    volumes:
+      - playground-data:/data   # share links
+    restart: unless-stopped
+
+volumes:
+  playground-data:

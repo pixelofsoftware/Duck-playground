@@ -44,6 +44,28 @@ Your code is kept in your browser between visits (local storage).
 
 ![The same program on three compiler versions](docs/screenshots/compare.png)
 
+## Run it on your computer with Docker (macOS, Windows, Linux)
+
+Needs only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine on Linux).
+
+```bash
+git clone https://github.com/pixelofsoftware/Duck-playground.git
+cd Duck-playground
+docker compose up --build -d      # first time: a few minutes (Ubuntu, gcc, Duckling 0.1-0.3)
+open http://localhost:8080        # macOS; on Windows/Linux open the address in a browser
+```
+
+* **Apple Silicon (M1–M4):** Duckling is published for Linux x86-64 only, so `compose.yaml` builds the
+  image for `linux/amd64` and Docker Desktop runs it through Rosetta. Keep *Settings → General → Use
+  Rosetta for x86_64/amd64 emulation on Apple Silicon* switched on (the default).
+* `docker compose logs -f` shows the server log, `docker compose down` stops it. Share links are kept in
+  the `playground-data` volume.
+* By default only your computer can open it. For students on the same network change the port line
+  in `compose.yaml` to `"8080:8080"` and give them `http://<your computer's IP>:8080`.
+* A new Duckling release: `DUCKLING_SYNC=1 docker compose build --no-cache && docker compose up -d`.
+* The container gets `SYS_ADMIN` only so that each student program can run in its own empty network
+  namespace; programs also run as the unprivileged user `nobody`, with time and memory limits.
+
 ## Running the server
 
 Requirements: Linux x86-64, Python 3.10+, `gcc` (Duckling links programs with it), glibc ≥ 2.38
@@ -228,6 +250,7 @@ versions) is committed.
 │   └── cases/                # output tests of the duck package
 ├── src/                      # duck package from the template (src.dk, statystyki.dk)
 ├── quackconfig.yaml, quackfreeze.json
+├── compose.yaml              # docker compose up --build: the playground on your computer
 ├── deploy/                   # Dockerfile, systemd units (server + daily release sync)
 ├── docs/screenshots/
 ├── .github/                  # CI, issue and pull request templates
