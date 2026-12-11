@@ -79,6 +79,15 @@ class StdCache:
 
     def __init__(self, base: str):
         self.base = base
+        self._probe_set = False
+
+    def _use_as_probe(self, target: str) -> None:
+        """The warm-up builds a real (empty) Duckling program: the best test for the memory cap."""
+        exe = _probe_from(target)
+        if exe and not self._probe_set:
+            os.chmod(exe, 0o755)
+            sandbox.set_probe_program(exe)
+            self._probe_set = True
 
     def path(self, toolchain: Toolchain) -> Optional[str]:
         driver = toolchain.driver
@@ -88,6 +97,7 @@ class StdCache:
         target = os.path.join(self.base, "std", toolchain.version)
         marker = os.path.join(target, ".dpg-ready")
         if os.path.exists(marker):
+            self._use_as_probe(target)
             return target
         with toolchain.std_lock:
             if os.path.exists(marker):
@@ -109,11 +119,17 @@ class StdCache:
                 for root, dirs, names in os.walk(target):
                     os.chmod(root, 0o755)
                     for n in names:
-                        os.chmod(os.path.join(root, n), 0o644)
+                        os.chmod(os.path.join(root, n), 0o755 if n.endswith(".exe") else 0o644)
                 open(marker, "w").close()
+                self._use_as_probe(target)
                 return target
             finally:
                 shutil.rmtree(job, ignore_errors=True)
+
+
+def _probe_from(target: str) -> Optional[str]:
+    exe = os.path.join(target, "package_llvm.exe")
+    return exe if os.path.isfile(exe) else None
 
 
 def _clean_paths(text: str, work: str, package_dir: str, toolchain: Optional[Toolchain] = None) -> str:

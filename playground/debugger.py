@@ -470,7 +470,7 @@ class Session:
             a.request("evaluate", {"expression": stdin if stdin.endswith("\n") else stdin + "\n",
                                    "context": "repl"}, timeout=5)
 
-    def close(self) -> None:
+    def close(self, remove_job: bool = True) -> None:
         try:
             if self.adapter and self.adapter.alive:
                 self.adapter.send("disconnect", {"terminateDebuggee": True})
@@ -478,7 +478,8 @@ class Session:
             pass
         if self.proc is not None:
             sandbox.kill(self.proc)
-        sandbox.remove_workdir(self.job)
+        if remove_job:
+            sandbox.remove_workdir(self.job)
         with self.cond:
             if self.state not in ("exited", "error"):
                 self.state = "exited"
@@ -1040,8 +1041,22 @@ class DebugManager:
             try:
                 session.start(breakpoints, stdin)
             except DebugError:
-                self.stop(sid)
-                raise
+                # Under x86-64 emulation the memory cap can kill the VM before it answers: retry once
+                # with a looser cap (the adapter's stderr is not captured, so this cannot be confirmed).
+                if not sandbox.downgrade_memory(ADAPTER_LIMITS.memory_mb, "debug adapter did not start"):
+                    self.stop(sid)
+                    raise
+                with self.lock:
+                    self.sessions.pop(sid, None)
+                session.close(remove_job=False)
+                session = Session(sid, client, toolchain, job, pkg, sources, name_map, lines, prologue)
+                with self.lock:
+                    self.sessions[sid] = session
+                try:
+                    session.start(breakpoints, stdin)
+                except DebugError:
+                    self.stop(sid)
+                    raise
             session.wait_settled(1.0)
             result["debug"] = session.snapshot()
             return result

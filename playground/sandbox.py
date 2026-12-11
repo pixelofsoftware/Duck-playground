@@ -73,6 +73,7 @@ CAPS = _detect()
 def describe() -> dict:
     return {
         "memory_limit": memory_mode(512),
+        "emulated_x86_64": EMULATED,
         "network_isolated": bool(CAPS["netns"]),
         "unprivileged_user": bool(CAPS["root"] and CAPS["nobody"]),
     }
@@ -122,13 +123,39 @@ def _wrap(cmd: Sequence[str], isolate: bool) -> list:
 
 # How memory is capped. RLIMIT_AS (address space) is the strictest, but x86-64 emulation (Rosetta in
 # Docker Desktop on Apple Silicon, QEMU) reserves huge address ranges up front, so under RLIMIT_AS
-# every program dies with "rosetta error: mmap_anonymous_rw mmap failed". RLIMIT_DATA counts only
-# writable private memory and usually works there; if neither works, the container's own memory
-# limit (compose.yaml) is what bounds programs. Chosen per limit size by running a probe program.
+# programs die with "rosetta error: mmap_anonymous_rw mmap failed" (SIGTRAP). RLIMIT_DATA counts only
+# writable private memory and may work there; if not, the container's own memory limit (compose.yaml)
+# is what bounds programs. Three safeguards pick the mode:
+#   1. emulation is detected (an x86-64 process that sees an ARM /proc/cpuinfo) and RLIMIT_AS skipped;
+#   2. each cap is tried on a probe program, ideally a real Duckling program, through the sandbox;
+#   3. a run that still fails with an emulator error downgrades the mode and is run again.
 MEMORY_MODES = ("as", "data", "none")
-PROBE_PROGRAM = shutil.which("true") or "/bin/true"
+EMULATOR_ERRORS = ("rosetta error", "qemu: uncaught target signal", "qemu: unhandled")
+_probe_program = shutil.which("true") or "/bin/true"
 _memory_modes: dict = {}
 _memory_lock = __import__("threading").Lock()
+
+
+def _detect_emulation() -> bool:
+    import platform
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return False
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as handle:
+            cpuinfo = handle.read()
+    except OSError:
+        cpuinfo = ""
+    if "vendor_id" not in cpuinfo and ("CPU implementer" in cpuinfo or "Features" in cpuinfo):
+        return True               # x86-64 code on an ARM CPU: Rosetta or QEMU
+    try:
+        with open("/proc/self/maps", encoding="utf-8", errors="replace") as handle:
+            return "rosetta" in handle.read().lower()
+    except OSError:
+        return False
+
+
+EMULATED = _detect_emulation()
+_emulation_failures = 0
 
 
 def _set_memory(mode: str, size: int) -> None:
@@ -138,13 +165,31 @@ def _set_memory(mode: str, size: int) -> None:
         resource.setrlimit(resource.RLIMIT_DATA, (size, size))
 
 
+def set_probe_program(path: str) -> None:
+    """Probe memory caps with this program from now on (a real Duckling program is the best test)."""
+    global _probe_program
+    if os.access(path, os.X_OK) and path != _probe_program:
+        with _memory_lock:
+            _probe_program = path
+            _memory_modes.clear()     # decide again with the better probe
+
+
 def _probe_memory(mode: str, size: int) -> bool:
     try:
-        return subprocess.run([PROBE_PROGRAM], preexec_fn=lambda: _set_memory(mode, size),
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+        res = subprocess.run(_wrap([_probe_program], True), cwd="/", preexec_fn=lambda: _set_memory(mode, size),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             timeout=30)
+        # Judge by "killed?" and "emulator error?", not by the exit code: a Duckling 0.2 program
+        # with an empty main() exits with an arbitrary status. unshare reports a signal as 128+n.
+        killed = res.returncode < 0 or res.returncode > 128
+        return not killed and not is_emulator_failure(res.stderr.decode("utf-8", "replace"))
     except Exception:
         return False
+
+
+def _log(message: str) -> None:
+    import sys
+    print(f"sandbox: {message}", file=sys.stderr, flush=True)
 
 
 def memory_mode(memory_mb: int) -> str:
@@ -155,12 +200,37 @@ def memory_mode(memory_mb: int) -> str:
     with _memory_lock:
         if memory_mb not in _memory_modes:
             size = memory_mb * 1024 * 1024
-            _memory_modes[memory_mb] = next((m for m in ("as", "data") if _probe_memory(m, size)), "none")
+            candidates = ("data",) if (EMULATED or _emulation_failures) else ("as", "data")
+            _memory_modes[memory_mb] = next((m for m in candidates if _probe_memory(m, size)), "none")
             if _memory_modes[memory_mb] != "as":
-                import sys
-                print(f"sandbox: RLIMIT_AS breaks programs here (x86-64 emulation?); memory cap for "
-                      f"{memory_mb} MiB uses: {_memory_modes[memory_mb]}", file=sys.stderr)
+                _log(f"memory cap for {memory_mb} MiB: {_memory_modes[memory_mb]} "
+                     f"(emulated x86-64: {EMULATED}, probe: {_probe_program})")
         return _memory_modes[memory_mb]
+
+
+def is_emulator_failure(text: str) -> bool:
+    low = (text or "").lower()
+    return any(e in low for e in EMULATOR_ERRORS)
+
+
+def downgrade_memory(memory_mb: int, reason: str = "") -> bool:
+    """A program failed under the current cap because of the emulator: use the next looser one.
+    False if there is nothing looser (or the mode is forced)."""
+    global _emulation_failures
+    if os.environ.get("DPG_MEMORY_LIMIT", "").strip().lower() in MEMORY_MODES:
+        return False
+    current = memory_mode(memory_mb)
+    if current == "none":
+        return False
+    with _memory_lock:
+        _emulation_failures += 1
+        nxt = MEMORY_MODES[MEMORY_MODES.index(current) + 1]
+        _memory_modes[memory_mb] = nxt
+        for mb, mode in list(_memory_modes.items()):
+            if mode == "as":              # the emulator breaks RLIMIT_AS for every size
+                _memory_modes[mb] = "data"
+    _log(f"emulator failure under the '{current}' memory cap ({reason.strip()[:80]}); now using '{nxt}'")
+    return True
 
 
 def _preexec(limits: Limits):
@@ -194,7 +264,17 @@ def _read(path: str, limit: int) -> tuple:
 def run(cmd: Sequence[str], cwd: str, limits: Limits, stdin: str = "", env: Optional[dict] = None,
         isolate: bool = True) -> Result:
     """Run ``cmd`` in ``cwd``. ``isolate=False`` is only for trusted commands (warming the
-    standard library cache): no namespace, no user switch, limits still apply."""
+    standard library cache): no namespace, no user switch, limits still apply.
+    A run killed by the x86-64 emulator because of the memory cap is repeated with a looser cap."""
+    for _ in range(len(MEMORY_MODES)):
+        result = _run_once(cmd, cwd, limits, stdin, env, isolate)
+        if not (is_emulator_failure(result.stderr) and downgrade_memory(limits.memory_mb, result.stderr)):
+            return result
+    return result
+
+
+def _run_once(cmd: Sequence[str], cwd: str, limits: Limits, stdin: str, env: Optional[dict],
+              isolate: bool) -> Result:
     out_path = os.path.join(cwd, ".stdout")
     err_path = os.path.join(cwd, ".stderr")
     in_path = os.path.join(cwd, ".stdin")
@@ -227,7 +307,7 @@ def run(cmd: Sequence[str], cwd: str, limits: Limits, stdin: str = "", env: Opti
     if code is not None and code < 0:
         sig = signal.Signals(-code).name if -code in signal.Signals._value2member_map_ else str(-code)
         code = None
-    elif code is not None and code > 128 and timed_out is False and code - 128 in (6, 9, 11, 24, 25):
+    elif code is not None and code > 128 and timed_out is False and code - 128 in (5, 6, 9, 11, 24, 25):
         # A shell-style status from unshare when the child died of a signal.
         sig = signal.Signals(code - 128).name
     if sig == "SIGXCPU" or (timed_out and sig is None):

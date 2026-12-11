@@ -149,6 +149,40 @@ class Sandbox(unittest.TestCase):
             if forced is not None:
                 os.environ["DPG_MEMORY_LIMIT"] = forced
 
+    def fake_emulated_program(self, fail_under):
+        """A program that behaves like an x86-64 binary under Rosetta when given these caps."""
+        path = os.path.join(self.job, "fake_rosetta.py")
+        with open(path, "w") as handle:
+            handle.write(
+                "import os, resource, signal, sys\n"
+                f"caps = {{'as': resource.RLIMIT_AS, 'data': resource.RLIMIT_DATA}}\n"
+                f"if any(resource.getrlimit(caps[m])[0] != resource.RLIM_INFINITY for m in {fail_under!r}):\n"
+                "    sys.stderr.write('rosetta error: mmap_anonymous_rw mmap failed, size=1000\\n')\n"
+                "    sys.stderr.flush()\n"
+                "    os.kill(os.getpid(), signal.SIGTRAP)\n"
+                "print('program ran')\n")
+        os.chmod(path, 0o755)
+        sandbox.give_to_sandbox(self.job)
+        return path
+
+    def test_emulator_failure_is_retried_with_a_looser_cap(self):
+        cache = dict(sandbox._memory_modes)
+        forced = os.environ.pop("DPG_MEMORY_LIMIT", None)
+        try:
+            for fail_under, expected in ((["as"], "data"), (["as", "data"], "none")):
+                sandbox._memory_modes.clear()
+                sandbox._memory_modes[300] = "as"          # as if the startup probe had passed
+                prog = self.fake_emulated_program(fail_under)
+                res = sandbox.run([sys.executable, prog], self.job, sandbox.Limits(memory_mb=300))
+                self.assertEqual(res.stdout, "program ran\n", (fail_under, res))
+                self.assertEqual(sandbox.memory_mode(300), expected)
+        finally:
+            sandbox._memory_modes.clear()
+            sandbox._memory_modes.update(cache)
+            sandbox._emulation_failures = 0
+            if forced is not None:
+                os.environ["DPG_MEMORY_LIMIT"] = forced
+
     @unittest.skipIf(sandbox.memory_mode(256) == "none", "no per-program memory cap on this machine")
     def test_memory_limit(self):
         code = "b = bytearray(1500 * 1024 * 1024); print('allocated')"

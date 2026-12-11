@@ -245,10 +245,12 @@ At most 2 debug sessions per client (a new one ends the oldest) and `DPG_DEBUG_S
 
 The memory cap is an address-space limit (`RLIMIT_AS`) where that works. Under x86-64 emulation
 (Docker Desktop with Rosetta on Apple Silicon, QEMU) it kills every program ("rosetta error:
-mmap_anonymous_rw mmap failed"), so the server checks with a probe program at startup and falls back to
-`RLIMIT_DATA` (writable memory), or, if that fails too, to the container's limit (`mem_limit: 4g` and
-`pids_limit` in `compose.yaml`). `GET /api/toolchains` reports the mode in `sandbox.memory_limit`;
-`DPG_MEMORY_LIMIT=as|data|none` forces one.
+mmap_anonymous_rw mmap failed", SIGTRAP), so the sandbox (1) detects emulation (an x86-64 process that
+sees an ARM `/proc/cpuinfo`) and skips `RLIMIT_AS`, (2) tests each cap on a real Duckling program through
+the sandbox, and (3) if a run still fails with an emulator error, switches to the next looser cap and
+runs it again: `RLIMIT_AS` → `RLIMIT_DATA` (writable memory) → the container's limit only (`mem_limit:
+4g` and `pids_limit` in `compose.yaml`). `GET /api/toolchains` reports `sandbox.memory_limit` and
+`sandbox.emulated_x86_64`; `DPG_MEMORY_LIMIT=as|data|none` forces a mode.
 
 Also: a fresh directory per job, deleted afterwards; file names restricted to `[A-Za-z_][A-Za-z0-9_]*.(dk|dks|dmf)`;
 request size limits; a per-client rate limit; a bound on concurrent compilations; static files
