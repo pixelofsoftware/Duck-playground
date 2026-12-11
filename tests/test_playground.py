@@ -131,6 +131,25 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(res.stdout, "got 42\n")
         self.assertEqual(res.exit_code, 3)
 
+    def test_memory_mode_falls_back_when_address_space_cap_breaks_programs(self):
+        # Simulate x86-64 emulation (Rosetta): every program dies under RLIMIT_AS.
+        original, cache = sandbox._probe_memory, dict(sandbox._memory_modes)
+        forced = os.environ.pop("DPG_MEMORY_LIMIT", None)
+        try:
+            sandbox._memory_modes.clear()
+            sandbox._probe_memory = lambda mode, size: mode != "as"
+            self.assertEqual(sandbox.memory_mode(512), "data")
+            sandbox._memory_modes.clear()
+            sandbox._probe_memory = lambda mode, size: False
+            self.assertEqual(sandbox.memory_mode(512), "none")
+        finally:
+            sandbox._probe_memory = original
+            sandbox._memory_modes.clear()
+            sandbox._memory_modes.update(cache)
+            if forced is not None:
+                os.environ["DPG_MEMORY_LIMIT"] = forced
+
+    @unittest.skipIf(sandbox.memory_mode(256) == "none", "no per-program memory cap on this machine")
     def test_memory_limit(self):
         code = "b = bytearray(1500 * 1024 * 1024); print('allocated')"
         res = sandbox.run([sys.executable, "-c", code], self.job, sandbox.Limits(memory_mb=256))

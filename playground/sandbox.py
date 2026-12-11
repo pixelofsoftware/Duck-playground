@@ -72,6 +72,7 @@ CAPS = _detect()
 
 def describe() -> dict:
     return {
+        "memory_limit": memory_mode(512),
         "network_isolated": bool(CAPS["netns"]),
         "unprivileged_user": bool(CAPS["root"] and CAPS["nobody"]),
     }
@@ -119,12 +120,57 @@ def _wrap(cmd: Sequence[str], isolate: bool) -> list:
     return prefix + list(cmd)
 
 
+# How memory is capped. RLIMIT_AS (address space) is the strictest, but x86-64 emulation (Rosetta in
+# Docker Desktop on Apple Silicon, QEMU) reserves huge address ranges up front, so under RLIMIT_AS
+# every program dies with "rosetta error: mmap_anonymous_rw mmap failed". RLIMIT_DATA counts only
+# writable private memory and usually works there; if neither works, the container's own memory
+# limit (compose.yaml) is what bounds programs. Chosen per limit size by running a probe program.
+MEMORY_MODES = ("as", "data", "none")
+PROBE_PROGRAM = shutil.which("true") or "/bin/true"
+_memory_modes: dict = {}
+_memory_lock = __import__("threading").Lock()
+
+
+def _set_memory(mode: str, size: int) -> None:
+    if mode == "as":
+        resource.setrlimit(resource.RLIMIT_AS, (size, size))
+    elif mode == "data":
+        resource.setrlimit(resource.RLIMIT_DATA, (size, size))
+
+
+def _probe_memory(mode: str, size: int) -> bool:
+    try:
+        return subprocess.run([PROBE_PROGRAM], preexec_fn=lambda: _set_memory(mode, size),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except Exception:
+        return False
+
+
+def memory_mode(memory_mb: int) -> str:
+    """The memory cap that works on this machine for a limit of memory_mb (cached)."""
+    forced = os.environ.get("DPG_MEMORY_LIMIT", "").strip().lower()
+    if forced in MEMORY_MODES:
+        return forced
+    with _memory_lock:
+        if memory_mb not in _memory_modes:
+            size = memory_mb * 1024 * 1024
+            _memory_modes[memory_mb] = next((m for m in ("as", "data") if _probe_memory(m, size)), "none")
+            if _memory_modes[memory_mb] != "as":
+                import sys
+                print(f"sandbox: RLIMIT_AS breaks programs here (x86-64 emulation?); memory cap for "
+                      f"{memory_mb} MiB uses: {_memory_modes[memory_mb]}", file=sys.stderr)
+        return _memory_modes[memory_mb]
+
+
 def _preexec(limits: Limits):
+    mode = memory_mode(limits.memory_mb)   # decided in the parent, before fork
+
     def apply() -> None:
         os.setsid()
         mb = 1024 * 1024
         resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_seconds, limits.cpu_seconds + 1))
-        resource.setrlimit(resource.RLIMIT_AS, (limits.memory_mb * mb, limits.memory_mb * mb))
+        _set_memory(mode, limits.memory_mb * mb)
         resource.setrlimit(resource.RLIMIT_FSIZE, (limits.file_size_mb * mb, limits.file_size_mb * mb))
         resource.setrlimit(resource.RLIMIT_NOFILE, (limits.open_files, limits.open_files))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))

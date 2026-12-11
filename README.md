@@ -103,7 +103,8 @@ open http://localhost:8080        # macOS; on Windows/Linux open the address in 
 
 * **Apple Silicon (M1–M4):** Duckling is published for Linux x86-64 only, so `compose.yaml` builds the
   image for `linux/amd64` and Docker Desktop runs it through Rosetta. Keep *Settings → General → Use
-  Rosetta for x86_64/amd64 emulation on Apple Silicon* switched on (the default).
+  Rosetta for x86_64/amd64 emulation on Apple Silicon* switched on (the default). The sandbox adapts its
+  memory cap to Rosetta automatically (see [Security](#security)).
 * `docker compose logs -f` shows the server log, `docker compose down` stops it. Share links are kept in
   the `playground-data` volume.
 * By default only your computer can open it. For students on the same network change the port line
@@ -241,6 +242,13 @@ Playground, Compiler Explorer) and what a language project in the alpha phase ne
 
 At most 2 debug sessions per client (a new one ends the oldest) and `DPG_DEBUG_SESSIONS` in total
 (default: twice the compile slots).
+
+The memory cap is an address-space limit (`RLIMIT_AS`) where that works. Under x86-64 emulation
+(Docker Desktop with Rosetta on Apple Silicon, QEMU) it kills every program ("rosetta error:
+mmap_anonymous_rw mmap failed"), so the server checks with a probe program at startup and falls back to
+`RLIMIT_DATA` (writable memory), or, if that fails too, to the container's limit (`mem_limit: 4g` and
+`pids_limit` in `compose.yaml`). `GET /api/toolchains` reports the mode in `sandbox.memory_limit`;
+`DPG_MEMORY_LIMIT=as|data|none` forces one.
 
 Also: a fresh directory per job, deleted afterwards; file names restricted to `[A-Za-z_][A-Za-z0-9_]*.(dk|dks|dmf)`;
 request size limits; a per-client rate limit; a bound on concurrent compilations; static files
