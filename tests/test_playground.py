@@ -10,6 +10,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -17,7 +18,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from playground import compiler, drivers, sandbox  # noqa: E402
+from playground import compiler, debugger, drivers, sandbox  # noqa: E402
 from playground.server import App, make_handler  # noqa: E402
 from playground.toolchains import Registry, version_key  # noqa: E402
 from http.server import ThreadingHTTPServer  # noqa: E402
@@ -221,6 +222,165 @@ class Pipeline(unittest.TestCase):
                 compiler.validate([{"name": bad, "content": ""}], "", "run", t)
 
 
+class DebuggerNames(unittest.TestCase):
+    """Readable names for what the Duckling 0.3 debug adapter reports."""
+
+    def test_functions_and_types(self):
+        f = debugger.pretty_function
+        self.assertEqual(f("_Q_P4main4mainG6squareFiqiqE1vE"), "square")
+        self.assertEqual(f("_Q_P4main4main8geometryG5dist2FiqiqiqE1a1bE"), "geometry.dist2")
+        self.assertEqual(f("_Q_P4core4core10containersN4ListItiqE4pushEFuR_Q_CP4core4core10containersG4ListItiqEiqE4self5valueE"),
+                         "core.containers.List.push")
+        self.assertEqual(f("main"), "main")
+        t = debugger.pretty_type
+        self.assertEqual(t("_Q_CP4core4core10containersG4ListItiqE"), "List[i64]")
+        self.assertEqual(t("ptr__Q_CP4core4core10containersG6String"), "&String")
+        self.assertEqual(t("_Q_CP4main4mainG5Point"), "Point")
+
+    def test_class_fields(self):
+        src = ("class Rectangle {\n    width: f64;   # comment\n    height: f64;\n\n"
+               "    fun area() -> f64 = width * height;\n    fun scale(f: f64) -> () = {\n        width *= f;\n    }\n}\n"
+               "class Point { x: i64; y: i64; }\n")
+        self.assertEqual(debugger.class_fields({"a.dk": src}), {"Rectangle": ["width", "height"], "Point": ["x", "y"]})
+
+    def test_name_map(self):
+        code = ["label label_0;", "init_pany_type var0, i64;", "init_pany_type var1, i64;",
+                "mov_p64_p64 var2, var0;", "init_pany_type var2, i64;", "init_pany_type call_result3, i64;"]
+        info = {"functions": {"f": {
+            "parameter_indexes_to_metadata": [[0, {"name": "n"}]],
+            "instr_offsets_to_variable_init": [[1, {"name": "total"}], [2, {"name": "i"}], [99, {"name": "x"}]]}}}
+        names = debugger.build_name_map(info, {"f": code})["f"]
+        # offsets resolve exactly; a name whose offset is outside the dump takes the lowest free slot
+        self.assertEqual(names, {"arg0": "n", "var0": "total", "var1": "i", "var2": "x"})
+
+    def test_bytecode_dump(self):
+        text = "function f { i64 } -> { i64 } {\n    label label_0;\n    # Terminator: Jump\n    ret ;\n}\n"
+        self.assertEqual(debugger.parse_bytecode_dump(text), {"f": ["label label_0;", "ret ;"]})
+
+
+DEBUG_SRC = """import core.builtins.*;
+
+class Point { x: i64; y: i64; }
+
+fun square(v: i64) -> i64 = {
+    var r: i64 = v * v;
+    return r;
+}
+
+fun main() = {
+    var name = builtin_input_string();
+    var n = builtin_input_i64();
+    var p: Point;
+    p.x = 3;
+    p.y = -4;
+    var t: List[i64];
+    var total: i64 = 0;
+    var i: i64 = 1;
+    while (i <= n) {
+        total += square(i);
+        t.push(total);
+        i += 1;
+    }
+    print(f"{name}: {total}\\n");
+    while (true) { i += 1; }
+}
+"""
+
+
+@unittest.skipUnless(REGISTRY.get("0.3") is not None and debugger.debuggable(REGISTRY.get("0.3")),
+                     "Duckling 0.3 debugger not installed")
+class DebugSessions(unittest.TestCase):
+    def setUp(self):
+        os.makedirs(os.path.join(WORK, "jobs"), exist_ok=True)
+        self.manager = debugger.DebugManager(compiler.StdCache(os.path.join(WORK, "cache")),
+                                             os.path.join(WORK, "jobs"), max_sessions=4)
+        self.t = REGISTRY.get("0.3")
+
+    def tearDown(self):
+        self.manager.stop_all()
+
+    def start(self, breakpoints, stdin="Ada\n3\n", src=DEBUG_SRC):
+        res = self.manager.start(self.t, [{"name": "main.dk", "content": src}], stdin, breakpoints, "test")
+        self.assertTrue(res["compile"]["ok"], res["compile"])
+        return self.manager.get(res["debug"]["session"]), res["debug"]
+
+    def act(self, session, action, **body):
+        session.action(action, body)
+        session.wait_settled(5)
+        end = time.monotonic() + 10
+        while session.stepping and time.monotonic() < end:
+            time.sleep(0.02)
+        return session.snapshot()
+
+    @staticmethod
+    def values(snap):
+        return {v["name"]: v["value"] for v in snap["variables"]}
+
+    def test_breakpoints_variables_and_steps(self):
+        session, snap = self.start({"main.dk": [21, 999]})
+        self.assertEqual(snap["state"], "paused")
+        self.assertEqual(snap["location"], {"file": "main.dk", "line": 21, "column": snap["location"]["column"]})
+        bps = {b["line"]: b for b in snap["breakpoints"]["main.dk"]}
+        self.assertTrue(bps[21]["verified"])
+        self.assertFalse(bps[999]["verified"])
+        v = self.values(snap)
+        self.assertEqual(v["name"], '"Ada"')                      # String shown as text
+        self.assertEqual(v["n"], "3")
+        self.assertEqual(v["p"], "Point { x: 3, y: -4 }")         # field names, signed value
+        self.assertEqual(v["total"], "1")
+        self.assertEqual(v["t"], "[]")
+        snap = self.act(session, "continue")
+        self.assertEqual(snap["location"]["line"], 21)
+        self.assertEqual(self.values(snap)["t"], "[1]")           # List shown as its elements
+        snap = self.act(session, "step_over")                     # over a library call, stays in main
+        self.assertEqual([f["function"] for f in snap["stack"]], ["main"])
+        self.assertEqual(snap["location"]["line"], 22)
+        snap = self.act(session, "step_into")
+        self.assertIn(snap["location"]["line"], (19, 20))
+        if snap["location"]["line"] == 20:
+            snap = self.act(session, "step_into")
+            self.assertEqual(snap["stack"][0]["function"], "square")
+            self.assertEqual(self.values(snap)["v"], "3")
+            snap = self.act(session, "step_out")
+            self.assertEqual(snap["stack"][0]["function"], "main")
+
+    def test_pause_input_and_stop(self):
+        session, snap = self.start({}, stdin="")
+        deadline = time.monotonic() + 5
+        while not session.snapshot()["waiting_for_input"] and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertTrue(session.snapshot()["waiting_for_input"])
+        session.action("input", {"text": "Bo"})
+        session.action("input", {"text": "2"})
+        time.sleep(1.0)                                           # now in the endless loop
+        snap = self.act(session, "pause")
+        self.assertEqual(snap["state"], "paused")
+        self.assertEqual(snap["location"]["line"], 25)
+        self.assertEqual(snap["output"], "Bo: 5\n")
+        self.manager.stop(session.id)
+        with self.assertRaises(debugger.DebugError):
+            self.manager.get(session.id)
+        self.assertFalse(os.path.exists(session.job))             # work directory removed
+
+    @unittest.skipUnless(sandbox.CAPS["root"] and sandbox.CAPS["nobody"], "needs root to drop privileges")
+    def test_adapter_is_sandboxed(self):
+        session, _ = self.start({"main.dk": [21]})
+        with open(f"/proc/{session.proc.pid}/status") as handle:
+            uid = next(line for line in handle if line.startswith("Uid:")).split()[1]
+        self.assertEqual(int(uid), sandbox.CAPS["nobody"][0])
+
+    def test_refusals(self):
+        old = REGISTRY.get("0.2")
+        if old is not None:
+            with self.assertRaisesRegex(debugger.DebugError, "no debugger"):
+                self.manager.start(old, [{"name": "main.dk", "content": ""}], "", {}, "test")
+        res = self.manager.start(self.t, [{"name": "main.dk", "content": 'fun main() = {\n    var x: i64 = "a";\n}\n'}],
+                                 "", {}, "test")
+        self.assertFalse(res["compile"]["ok"])
+        self.assertIsNone(res["debug"])
+        self.assertEqual(res["diagnostics"][0]["line"], 2)
+
+
 @unittest.skipUnless(REGISTRY.all(), "no Duckling toolchain installed")
 class Http(unittest.TestCase):
     @classmethod
@@ -298,6 +458,27 @@ class Http(unittest.TestCase):
         status, data = self.call("/api/compare", {"versions": [["0.3"]], "files": [ok_file]})
         self.assertEqual(status, 200)
         self.assertIn("error", data["results"][0])
+
+    @unittest.skipUnless(REGISTRY.get("0.3") is not None and debugger.debuggable(REGISTRY.get("0.3")),
+                         "Duckling 0.3 debugger not installed")
+    def test_debugger_endpoints(self):
+        status, data = self.call("/api/toolchains")
+        flags = {t["version"]: t["language"]["debug"] for t in data["toolchains"]}
+        self.assertTrue(flags["0.3"])
+        files = [{"name": "main.dk", "content": DEBUG_SRC}]
+        status, res = self.call("/api/debug/start", {"version": "0.3", "files": files, "stdin": "Ada\n2\n",
+                                                     "breakpoints": {"main.dk": [21]}})
+        self.assertEqual(status, 200, res)
+        sid = res["debug"]["session"]
+        self.assertEqual(res["debug"]["state"], "paused")
+        status, snap = self.call("/api/debug/action", {"session": sid, "action": "continue"})
+        self.assertEqual((status, snap["state"], snap["location"]["line"]), (200, "paused", 21))
+        status, snap = self.call("/api/debug/state", {"session": sid, "frame": 0, "temps": True})
+        self.assertTrue(any(v["temp"] for v in snap["variables"]))
+        self.assertEqual(self.call("/api/debug/action", {"session": sid, "action": "jump"})[0], 400)
+        self.assertEqual(self.call("/api/debug/action", {"session": sid, "action": "stop"})[0], 200)
+        self.assertEqual(self.call("/api/debug/state", {"session": sid})[0], 400)
+        self.assertEqual(self.call("/api/debug/start", {"version": "0.3", "files": files, "breakpoints": [1]})[0], 400)
 
     def test_server_header_hides_python_version(self):
         with urllib.request.urlopen(self.base + "/api/health") as resp:

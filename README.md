@@ -30,9 +30,11 @@ and one click shows how the same code behaves on every release. The repository w
    appeared (for example `+=` or `List[T]` arrived in 0.3) or where behaviour changed.
 6. **Script (DVM)** runs a `main.dks` script (top-level statements, no `main`) on the Duckling VM.
 7. **IR** shows how the compiler lowers your program: HIR → MIR → LIR → LLVM IR → assembly.
-8. **Share** (`Ctrl+S`) gives a link. It stores the compiler version too, so your teacher sees the
+8. **Debug** (Duckling 0.3+) runs your program step by step: click line numbers to set breakpoints
+   (red dots), press **Debug**, then use the toolbar or keys (see [Debugger](#debugger)).
+9. **Share** (`Ctrl+S`) gives a link. It stores the compiler version too, so your teacher sees the
    exact result you saw, even after newer compilers are installed.
-9. **+ file** adds a module. From `main.dk` write `import geometry;` and use `geometry.point(...)`.
+10. **+ file** adds a module. From `main.dk` write `import geometry;` and use `geometry.point(...)`.
 
 Your code is kept in your browser between visits (local storage).
 
@@ -43,6 +45,50 @@ Your code is kept in your browser between visits (local storage).
 | 0.1 | `main.dmf` | numbers only via `builtin_output_i64` etc.; `main() -> i64`; error messages are often incomplete |
 
 ![The same program on three compiler versions](docs/screenshots/compare.png)
+
+## Debugger
+
+![Paused at a breakpoint: current line, call stack and variables](docs/screenshots/debugger.png)
+
+For Duckling 0.3 and newer (the versions that ship `VM_tc`, the Duckling VM with its debug adapter).
+
+| Action | Button | Key |
+|---|---|---|
+| Set / remove a breakpoint | click a line number | `F9` (cursor line) |
+| Start debugging | **Debug** | `F5` |
+| Continue to the next breakpoint | **Continue** | `F5` |
+| Run this line, stop at the next one | **Step over** | `F10` |
+| Go into the function called on this line | **Step into** | `F11` |
+| Finish this function, stop in the caller | **Step out** | `Shift+F11` |
+| Stop a running program where it is | **Pause** | |
+| End the session | **Stop** | `Shift+F5` |
+
+While paused, the line is highlighted and the **Debugger** tab shows the call stack (click a frame to
+see its variables) and the variables with their source names: `p = Point { x: 3, y: -4 }`,
+`t = [1, 5, 14]`, `name = "Ada"`. Values that changed since the last stop are highlighted; compiler
+temporaries are hidden unless you tick *compiler temporaries*. The **Input** box is fed to the program
+when it starts; if it needs more, a field appears in the toolbar. Breakpoints are kept between visits;
+the editor is read-only while debugging.
+
+**How it works.** The server compiles the package for the VM (`duckc compile_package --dvm-backend`,
+plus a text dump of the bytecode) and starts `VM_tc debug_adapter` in the sandbox for that student. It
+speaks the Debug Adapter Protocol to it ([`playground/debugger.py`](playground/debugger.py)) and the page
+drives the session with `/api/debug/start`, `/api/debug/action` and a long-polled `/api/debug/state`.
+The 0.3 adapter reports variables by VM slot (`var0`, `arg0`), functions and types by mangled names,
+fields as `_0`, lists as internal tables, and mixes its own status lines into the program output, so the
+playground translates: slot → source name from the debug info (`*.di.json`, which maps instruction
+offsets to names) and the bytecode dump; fields from the class declarations; lists, strings and negative
+numbers into readable values. The adapter only steps *into* calls, so **step over** and **step out** are
+built from single steps plus temporary breakpoints on the lines of the calling functions, and steps skip
+library code. Sessions end after 3 minutes without activity, 15 minutes in total, or when the page is
+closed.
+
+**Known limits of the Duckling 0.3 debugger** (the playground labels them when they happen):
+* a breakpoint on one of a function's first lines stops *when the function starts*, before that line
+  runs ("Stopped at the start of main()"); step over from there;
+* a few lines cannot be stopped on (for example `return x;` in some functions); such breakpoints are
+  shown hollow with the reason, and stepping can run over them ("lines 20–21 ran without stopping");
+* only programs (`main.dk`) can be debugged, not scripts; native (LLVM) builds carry no debug info.
 
 ## Run it on your computer with Docker (macOS, Windows, Linux)
 
@@ -138,6 +184,7 @@ playground/server.py      HTTP API, rate limit, concurrency gate, share links (S
 playground/toolchains.py  registry = toolchains.json ∪ installed directories (hot reload)
 playground/drivers.py     how to call each compiler generation; diagnostics parser
 playground/compiler.py    one request: validate → write files → duckc → run → collect output/IR
+playground/debugger.py    debug sessions: VM_tc debug_adapter over DAP, readable names and values, stepping
 playground/sandbox.py     isolation: netns, nobody, rlimits, timeouts, capped output
 scripts/toolchains.py     install/verify/sync compiler releases
 ```
@@ -156,6 +203,9 @@ paths are removed from messages. The job directory is deleted afterwards.
 | `POST /api/run` | `{version, files:[{name,content}], stdin, mode: run\|script\|ir, ir, opt}` |
 | `POST /api/compare` | `{files, stdin, versions?}` → one result per version |
 | `POST /api/share`, `GET /api/share/<id>` | share links (pinned to the version) |
+| `POST /api/debug/start` | `{version, files, stdin, breakpoints: {file: [lines]}}` → compile result + first snapshot |
+| `POST /api/debug/action` | `{session, action: continue\|pause\|step_over\|step_into\|step_out\|input\|breakpoints\|stop}` |
+| `POST /api/debug/state` | `{session, since, wait, frame, temps}`: snapshot (long poll while the program runs) |
 
 ## Design principles
 
@@ -179,15 +229,18 @@ Playground, Compiler Explorer) and what a language project in the alpha phase ne
 
 ## Security
 
-| Layer | Compiler | Program |
-|---|---|---|
-| user | `nobody` (when the server runs as root) | `nobody` |
-| network | none (own network namespace) | none |
-| wall time | 30 s | 5 s |
-| CPU | 30 s | 5 s |
-| memory (address space) | 2 GiB | 512 MiB |
-| files written | 256 MiB each | 4 MiB each |
-| output kept | 256 KiB | 64 KiB |
+| Layer | Compiler | Program | Debug session (`VM_tc`) |
+|---|---|---|---|
+| user | `nobody` (when the server runs as root) | `nobody` | `nobody` |
+| network | none (own network namespace) | none | none |
+| wall time | 30 s | 5 s | 3 min idle, 15 min total |
+| CPU | 30 s | 5 s | 60 s |
+| memory (address space) | 2 GiB | 512 MiB | 1 GiB |
+| files written | 256 MiB each | 4 MiB each | 4 MiB each |
+| output kept | 256 KiB | 64 KiB | 64 KiB |
+
+At most 2 debug sessions per client (a new one ends the oldest) and `DPG_DEBUG_SESSIONS` in total
+(default: twice the compile slots).
 
 Also: a fresh directory per job, deleted afterwards; file names restricted to `[A-Za-z_][A-Za-z0-9_]*.(dk|dks|dmf)`;
 request size limits; a per-client rate limit; a bound on concurrent compilations; static files
@@ -206,6 +259,13 @@ These are reproducible with the official binaries and are worked around here; wo
 * **0.3:** `compile_package -a DIR` panics when `DIR` does not exist yet (in the above situation).
 * **0.1:** most diagnostics print `Template not found: type='error' ...` instead of the message.
 * **0.2:** `fun main() = {...}` exits with an arbitrary status; return an `i64` explicitly.
+* **0.3 debug adapter** (`VM_tc debug_adapter`): breakpoints on a function's first lines resolve to the
+  instructions that declare its locals at entry, so they fire when the function starts; every stop is
+  reported with reason `pause`; `next` sends no `stopped` event and always steps into calls; variables
+  are reported by slot (`var0`) although the debug info has their names; negative integers are printed
+  as unsigned; `evaluate` sends program input instead of evaluating; its status lines arrive as program
+  output. The `--dump-ir dbc` text dump orders blocks differently from the bytecode the debug-info
+  offsets refer to.
 
 ## Tests
 
@@ -236,7 +296,7 @@ versions) is committed.
 
 ```
 .
-├── playground/               # server: HTTP API, toolchain registry, compiler drivers, sandbox, share links
+├── playground/               # server: HTTP API, toolchain registry, compiler drivers, debugger, sandbox, share links
 ├── static/                   # browser UI: editor, highlighter (plain JS/CSS, no build step)
 ├── examples/<version>/       # example programs per compiler version + examples.json
 ├── toolchains.json           # compiler versions: channel, release date, SHA-256, driver

@@ -58,11 +58,13 @@
     return out + esc(src.slice(last));
   }
 
-  // Returns HTML for the whole source; errorLines is a Set of 1-based line numbers.
-  function highlight(source, errorLines) {
+  // Returns HTML for the whole source. errorLines: Set of 1-based line numbers with errors;
+  // currentLine: the line where the debugger is paused (or 0).
+  function highlight(source, errorLines, currentLine) {
     var lines = source.split("\n");
     return lines.map(function (l, i) {
       var html = line(l);
+      if (currentLine === i + 1) return '<span class="line-current">' + (html || " ") + "</span>";
       return errorLines && errorLines.has(i + 1) ? '<span class="line-error">' + (html || " ") + "</span>" : html;
     }).join("\n") + "\n";
   }

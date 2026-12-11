@@ -9,7 +9,9 @@
   var state = {
     toolchains: [], byVersion: {}, defaultVersion: null, sandbox: {},
     version: null, files: [], active: 0, mode: "run", ir: "mir", opt: "0",
-    diagnostics: [], examples: [], examplesFrom: null, busy: false, dirty: false, lastResult: null
+    diagnostics: [], examples: [], examplesFrom: null, busy: false, dirty: false, lastResult: null,
+    breakpoints: {},   // file name -> sorted line numbers (kept between visits)
+    debug: null        // the running debug session: {session, snap, frame, temps, polling, prevValues}
   };
 
   // ---------------------------------------------------------------- helpers
@@ -97,6 +99,9 @@
       b.title = supported ? b.title.replace(/ \(not in this version\)$/, "") : b.title.replace(/ \(not in this version\)$/, "") + " (not in this version)";
     });
     if (l.modes.indexOf(state.mode) < 0) state.mode = "run";
+    $("debug").disabled = !l.debug;
+    $("debug").title = l.debug ? "Run step by step: click line numbers to set breakpoints (F9)."
+      : "Duckling " + state.version + " has no debugger; it arrived with Duckling 0.3.";
     var irSel = $("ir-kind");
     irSel.innerHTML = "";
     var names = { hir: "HIR (high-level)", mir: "MIR (mid-level)", lir: "LIR (low-level)", llvm: "LLVM IR", asm: "Assembly" };
@@ -126,6 +131,7 @@
 
   function setVersion(version, opts) {
     opts = opts || {};
+    if (state.debug) stopDebug(true);
     if (!state.byVersion[version]) version = state.defaultVersion;
     state.version = version;
     $("version").value = version;
@@ -191,6 +197,8 @@
     var ex = state.examples[index];
     if (!ex) return;
     if (!force && state.dirty && !confirm("Replace your code with the example \"" + ex.title + "\"?")) return;
+    if (state.debug) stopDebug(true);
+    state.breakpoints = {};
     state.files = ex.files.map(function (f) { return { name: f.name, content: f.content }; });
     state.active = 0;
     $("stdin").value = ex.stdin || "";
@@ -216,23 +224,65 @@
     return set;
   }
 
+  function bpInfo(file, line) {
+    var snap = state.debug && state.debug.snap;
+    var list = snap && snap.breakpoints && snap.breakpoints[file];
+    if (!list) return null;
+    for (var i = 0; i < list.length; i++) if (list[i].line === line) return list[i];
+    return null;
+  }
+
+  function currentLineFor(name) {
+    var snap = state.debug && state.debug.snap;
+    if (!snap || snap.state !== "paused") return 0;
+    var fr = snap.stack && snap.stack[state.debug.frame || 0];
+    var where = fr && fr.file ? fr : snap.location;
+    return where && where.file === name ? where.line : 0;
+  }
+
   function renderEditor() {
     var f = current(), code = $("code");
     if (!f) { code.value = ""; $("highlight").innerHTML = ""; return; }
     if (code.value !== f.content) code.value = f.content;
+    code.readOnly = !!state.debug;
     var errs = errorLinesFor(f.name);
-    $("highlight").innerHTML = H.highlight(f.content, errs);
+    var cur = currentLineFor(f.name);
+    $("highlight").innerHTML = H.highlight(f.content, errs, cur);
     var lines = f.content.split("\n").length, gutter = $("gutter"), html = "";
     var messages = {};
     state.diagnostics.forEach(function (d) {
       if (d.file === f.name) (messages[d.line] = messages[d.line] || []).push(d.severity + ": " + d.message);
     });
+    var bps = state.breakpoints[f.name] || [];
     for (var i = 1; i <= lines; i++) {
-      var cls = errs.has(i) ? "error" : (messages[i] ? "warning" : "");
-      html += "<div" + (cls ? ' class="' + cls + '"' : "") + (messages[i] ? ' title="' + H.escape(messages[i].join("\n")).replace(/"/g, "&quot;") + '"' : "") + ">" + i + "</div>";
+      var cls = errs.has(i) ? ["error"] : (messages[i] ? ["warning"] : []);
+      var title = messages[i] ? messages[i].slice() : [];
+      if (bps.indexOf(i) >= 0) {
+        var info = bpInfo(f.name, i);
+        if (info && info.verified === false && info.message) { cls.push("bp-off"); title.push(info.message); }
+        else { cls.push("bp"); title.push("Breakpoint (click to remove)"); }
+      } else if (!title.length) title.push("Click to set a breakpoint");
+      if (cur === i) cls.push("current");
+      html += '<div data-line="' + i + '"' + (cls.length ? ' class="' + cls.join(" ") + '"' : "") +
+        ' title="' + H.escape(title.join("\n")).replace(/"/g, "&quot;") + '">' + i + "</div>";
     }
     gutter.innerHTML = html;
     syncScroll();
+  }
+
+  function toggleBreakpoint(line) {
+    var f = current();
+    if (!f) return;
+    var list = (state.breakpoints[f.name] || []).slice();
+    var at = list.indexOf(line);
+    if (at >= 0) list.splice(at, 1); else list.push(line);
+    list.sort(function (a, b) { return a - b; });
+    if (list.length) state.breakpoints[f.name] = list; else delete state.breakpoints[f.name];
+    renderEditor();
+    save();
+    if (state.debug && state.debug.snap && ["exited", "error"].indexOf(state.debug.snap.state) < 0) {
+      debugCall("/api/debug/action", { action: "breakpoints", file: f.name, lines: list });
+    }
   }
 
   function syncScroll() {
@@ -264,6 +314,7 @@
   function validName(name) { return /^[A-Za-z_][A-Za-z0-9_]{0,63}\.(dk|dks|dmf)$/.test(name); }
 
   function addFile() {
+    if (state.debug) { toast("Stop debugging before changing files."); return; }
     var ext = lang().source_ext;
     var name = prompt("New module name (e.g. helpers" + ext + "):", "module" + (state.files.length) + ext);
     if (!name) return;
@@ -277,6 +328,7 @@
     renderAll(); save();
   }
   function renameFile(i) {
+    if (state.debug) { toast("Stop debugging before changing files."); return; }
     var name = prompt("Rename file:", state.files[i].name);
     if (!name || name === state.files[i].name) return;
     if (!validName(name)) return alert("Use letters, digits and _ only, ending in .dk, .dks or .dmf.");
@@ -285,6 +337,7 @@
     renderAll(); save();
   }
   function deleteFile(i) {
+    if (state.debug) { toast("Stop debugging before changing files."); return; }
     if (!confirm("Delete " + state.files[i].name + "?")) return;
     state.files.splice(i, 1);
     state.active = Math.max(0, Math.min(state.active, state.files.length - 1));
@@ -368,7 +421,7 @@
   // ---------------------------------------------------------------- output
   function showOut(name) {
     document.querySelectorAll(".out-tabs button").forEach(function (b) { b.classList.toggle("active", b.dataset.out === name); });
-    ["output", "compiler", "ir", "compare"].forEach(function (n) { $("out-" + n).hidden = n !== name; });
+    ["output", "compiler", "ir", "compare", "debugger"].forEach(function (n) { $("out-" + n).hidden = n !== name; });
   }
 
   function exitText(r) {
@@ -465,10 +518,12 @@
   function setBusy(b) {
     state.busy = b;
     ["run", "compare", "share"].forEach(function (id) { $(id).disabled = b; });
+    $("debug").disabled = b || !lang().debug;
   }
 
   function run() {
     if (state.busy) return;
+    if (state.debug) stopDebug(true);
     if (!filesFitVersion()) { offerExampleForVersion(); return; }
     setBusy(true);
     setStatus("Compiling with Duckling " + state.version + "…", true);
@@ -528,13 +583,250 @@
     }).catch(function (err) { showBanner(err.message, [["Dismiss", hideBanner]], true); });
   }
 
+  // ---------------------------------------------------------------- debugger
+  // A session lives on the server; every call returns a snapshot: state (running / paused /
+  // exited / error), location, call stack, variables of the selected frame, program output and
+  // breakpoint verification. While the program runs, the page long-polls /api/debug/state.
+  function startDebug() {
+    if (state.busy) return;
+    var l = lang();
+    if (!l.debug) {
+      var newest = state.toolchains.find(function (t) { return t.language && t.language.debug; });
+      showBanner("Duckling " + state.version + " has no debugger (it arrived with Duckling 0.3).",
+        [newest ? ["Switch to Duckling " + newest.version, function () { setVersion(newest.version, { keepFiles: true }).then(save); }] : null,
+         ["Dismiss", hideBanner]]);
+      return;
+    }
+    if (state.mode === "script") { showBanner("The debugger works with programs (main.dk), not scripts. Switch to Run mode.", [["Dismiss", hideBanner]]); return; }
+    if (!filesFitVersion()) { offerExampleForVersion(); return; }
+    if (state.debug) stopDebug(true);
+    setDebugState("Starting…");
+    setDebugNote("");
+    if (!Object.keys(state.breakpoints).length) toast("Tip: click a line number to set a breakpoint, or use Pause / Step while it runs.");
+    setBusy(true);
+    setStatus("Compiling for the Duckling VM and starting the debugger…", true);
+    api("/api/debug/start", { version: state.version, files: state.files, stdin: $("stdin").value, breakpoints: state.breakpoints })
+      .then(function (res) {
+        if (!res.debug) {          // compilation failed: show it like a normal run
+          renderResult({ version: res.version, compiler: res.compiler, mode: "run", compile: res.compile, run: null, diagnostics: res.diagnostics });
+          return;
+        }
+        state.diagnostics = [];
+        state.debug = { session: res.debug.session, snap: null, frame: 0, temps: false, polling: false, prevValues: {}, version: res.version };
+        setDebugState("Starting…");
+        setDebugNote("");
+        $("debugbar").hidden = false;
+        hideBanner();
+        applySnapshot(res.debug);
+        showOut("debugger");
+      })
+      .catch(function (err) { setStatus("Error: " + err.message); showBanner(err.message, [["Dismiss", hideBanner]], true); })
+      .then(function () { setBusy(false); });
+  }
+
+  function debugCall(path, body) {
+    if (!state.debug) return Promise.resolve(null);
+    body.session = state.debug.session;
+    body.frame = state.debug.frame;
+    body.temps = state.debug.temps;
+    var sessionAtCall = state.debug.session;
+    return api(path, body).then(function (snap) {
+      if (state.debug && state.debug.session === sessionAtCall) applySnapshot(snap);
+      return snap;
+    }).catch(function (err) {
+      if (/session has ended/.test(err.message)) { endDebug("The debugging session has ended."); return null; }
+      setDebugNote(err.message);
+      return null;
+    });
+  }
+
+  function debugAction(name) {
+    if (!state.debug) return;
+    if (name === "stop") { stopDebug(false); return; }
+    var snap = state.debug.snap || {};
+    if (name !== "pause" && snap.state !== "paused") return;
+    if (name === "pause" && snap.state !== "running") return;
+    if (name !== "pause") state.debug.frame = 0;
+    rememberValues();
+    setDebugState("Running…");
+    setDebugNote("");
+    debugCall("/api/debug/action", { action: name });
+  }
+
+  function stopDebug(silent) {
+    if (!state.debug) return;
+    var sid = state.debug.session;
+    api("/api/debug/action", { action: "stop", session: sid }).catch(function () {});
+    endDebug(silent ? "" : "Debugging stopped.");
+  }
+
+  function endDebug(message) {
+    var last = state.debug && state.debug.snap;
+    state.debug = null;
+    $("debugbar").hidden = true;
+    renderAll();
+    if (message) setStatus(message);
+    if (last && last.state === "exited") {
+      setStatus("Program finished" + (last.exit_code != null ? " with exit code " + last.exit_code : "") + ". Debugging ended.");
+    }
+  }
+
+  function setDebugState(text) { $("debug-state").textContent = text; }
+  function setDebugNote(text) { $("debug-note").textContent = text || ""; }
+
+  function applySnapshot(snap) {
+    if (!state.debug || !snap) return;
+    state.debug.snap = snap;
+    state.debug.frame = snap.frame || 0;
+    var st = snap.state;
+    document.querySelectorAll("#debugbar [data-dbg]").forEach(function (b) {
+      var a = b.dataset.dbg;
+      b.disabled = a === "stop" ? false : a === "pause" ? st !== "running" : st !== "paused";
+    });
+    $("debug-input").hidden = !(st === "running" && snap.waiting_for_input);
+    var where = snap.location ? snap.location.file + ":" + snap.location.line : "";
+    var fn = snap.stack && snap.stack[0] ? snap.stack[0].function + "()" : "";
+    if (st === "paused") setDebugState("Paused" + (where ? " at " + where : "") + (fn ? " in " + fn : ""));
+    else if (st === "running") setDebugState(snap.waiting_for_input ? "Waiting for input…" : "Running…");
+    else if (st === "exited") setDebugState("Program finished" + (snap.exit_code != null ? " (exit code " + snap.exit_code + ")" : ""));
+    else if (st === "error") setDebugState("Debugger stopped");
+    setDebugNote(snap.message || (snap.output_truncated ? "Output truncated." : ""));
+    if (st === "running" && snap.waiting_for_input) setTimeout(function () { $("debug-input-text").focus(); }, 0);
+
+    // output
+    var out = $("out-output");
+    out.innerHTML = "";
+    out.appendChild(el("pre", { text: snap.output || "" }));
+    if (!snap.output) out.appendChild(el("div", { class: "placeholder", text: "(no output yet)" }));
+    if (st === "exited" && snap.exit_code != null) {
+      out.appendChild(el("div", { class: "meta" }, [el("span", { class: snap.exit_code === 0 ? "exit-ok" : "exit-bad", text: "exit code " + snap.exit_code })]));
+    }
+
+    // jump to the paused line
+    if (st === "paused" && snap.location) {
+      var fr = snap.stack[state.debug.frame] && snap.stack[state.debug.frame].file ? snap.stack[state.debug.frame] : snap.location;
+      var idx = state.files.findIndex(function (f) { return f.name === fr.file; });
+      if (idx >= 0 && idx !== state.active) state.active = idx;
+      renderAll();
+      revealLine(fr.line);
+    } else {
+      renderAll();
+    }
+    renderDebugPanel(snap);
+    setStatus("Debugging with Duckling " + state.debug.version + ": " + $("debug-state").textContent);
+
+    if (st === "exited" || st === "error") {
+      var msg = st === "error" ? (snap.message || "The debugger stopped.") : "";
+      var dbg = state.debug;
+      setTimeout(function () { if (state.debug === dbg) endDebug(msg); }, 50);
+      if (st === "exited") showOut("output");
+      return;
+    }
+    if (st === "running" && !state.debug.polling) poll();
+  }
+
+  function poll() {
+    if (!state.debug) return;
+    var dbg = state.debug;
+    dbg.polling = true;
+    api("/api/debug/state", { session: dbg.session, since: dbg.snap.version, wait: 8, frame: 0, temps: dbg.temps })
+      .then(function (snap) {
+        dbg.polling = false;
+        if (state.debug !== dbg) return;
+        applySnapshot(snap);
+      })
+      .catch(function (err) {
+        dbg.polling = false;
+        if (state.debug !== dbg) return;
+        if (/session has ended/.test(err.message)) endDebug("The debugging session has ended.");
+        else setTimeout(poll, 1000);
+      });
+  }
+
+  function revealLine(line) {
+    var ta = $("code");
+    var top = (line - 1) * 20, view = ta.clientHeight;
+    if (top < ta.scrollTop + 20 || top > ta.scrollTop + view - 60) ta.scrollTop = Math.max(0, top - view / 3);
+    syncScroll();
+  }
+
+  function rememberValues() {
+    var snap = state.debug && state.debug.snap;
+    var prev = {};
+    if (snap && snap.state === "paused") {
+      var key = (snap.stack[state.debug.frame] || {}).function || "";
+      (function walk(list, path) {
+        (list || []).forEach(function (v) { prev[path + v.name] = v.value; walk(v.children, path + v.name + "."); });
+      })(snap.variables, key + ":");
+    }
+    state.debug.prevValues = prev;
+  }
+
+  function renderDebugPanel(snap) {
+    var box = $("out-debugger");
+    box.innerHTML = "";
+    if (snap.state !== "paused") {
+      box.appendChild(el("div", { class: "placeholder", text: snap.state === "running"
+        ? (snap.waiting_for_input ? "The program is waiting for input: type it in the field at the top right and press Send." : "The program is running. Press Pause to stop it where it is.")
+        : "Not paused." }));
+      return;
+    }
+    box.appendChild(el("div", { class: "dbg-section", text: "Call stack" }));
+    var ul = el("ul", { class: "stack-list" });
+    snap.stack.forEach(function (f, i) {
+      ul.appendChild(el("li", {
+        class: (i === state.debug.frame ? "selected " : "") + (f.library ? "library" : ""),
+        title: f.library ? "Library code" : "Show this frame",
+        onclick: function () { selectFrame(i); }
+      }, [el("span", { text: f.function + "()" }), el("span", { class: "where", text: f.file ? f.file + ":" + f.line : "library" })]));
+    });
+    box.appendChild(ul);
+
+    var head = el("div", { class: "dbg-section" }, [el("span", { text: "Variables" })]);
+    var cb = el("input", { type: "checkbox" });
+    cb.checked = state.debug.temps;
+    cb.addEventListener("change", function () { state.debug.temps = cb.checked; debugCall("/api/debug/state", {}); });
+    head.appendChild(el("label", { title: "Also show values the compiler created for intermediate results" }, [cb, " compiler temporaries"]));
+    box.appendChild(head);
+    var vars = el("div", { class: "vars" });
+    var key = (snap.stack[state.debug.frame] || {}).function || "";
+    var prev = state.debug.prevValues || {};
+    var hasPrev = Object.keys(prev).length > 0;
+    function node(v, path) {
+      var changed = hasPrev && prev[path + v.name] !== undefined && prev[path + v.name] !== v.value;
+      var label = [el("span", { class: "vname", text: v.name }), " = ", el("span", { class: "vval", text: v.value }), " ",
+        el("span", { class: "vtype", text: v.type ? ": " + v.type : "" })];
+      if (v.children && v.children.length) {
+        var d = el("details", { class: (v.temp ? "temp " : "") + (changed ? "changed" : "") }, [el("summary", {}, label)]);
+        if (v.children.length <= 8) d.open = false;
+        v.children.forEach(function (c) { d.appendChild(node(c, path + v.name + ".")); });
+        return d;
+      }
+      return el("div", { class: "leaf " + (v.temp ? "temp " : "") + (changed ? "changed" : "") }, label);
+    }
+    if (!snap.variables.length) vars.appendChild(el("div", { class: "placeholder", text: "No variables here yet." }));
+    snap.variables.forEach(function (v) { vars.appendChild(node(v, key + ":")); });
+    box.appendChild(vars);
+    box.appendChild(el("div", { class: "dbg-help", html:
+      "<kbd>F5</kbd> continue · <kbd>F10</kbd> step over · <kbd>F11</kbd> step into · <kbd>Shift</kbd>+<kbd>F11</kbd> step out · " +
+      "<kbd>Shift</kbd>+<kbd>F5</kbd> stop · <kbd>F9</kbd> breakpoint on the cursor line. Changed values are highlighted. " +
+      "The debugger runs your program on the Duckling VM (Duckling 0.3+). Known 0.3 limits: breakpoints on a function's " +
+      "first lines stop when the function starts, and a few lines cannot be stopped on." }));
+  }
+
+  function selectFrame(i) {
+    if (!state.debug) return;
+    state.debug.frame = i;
+    debugCall("/api/debug/state", {});
+  }
+
   // ---------------------------------------------------------------- persistence
   var saveTimer = null;
   function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
   function save() {
     try {
       localStorage.setItem(STORAGE, JSON.stringify({ version: state.version, files: state.files, active: state.active,
-        stdin: $("stdin").value, mode: state.mode, ir: state.ir, opt: state.opt }));
+        stdin: $("stdin").value, mode: state.mode, ir: state.ir, opt: state.opt, breakpoints: state.breakpoints }));
     } catch (e) { /* storage full or disabled */ }
   }
   function restore() {
@@ -547,6 +839,13 @@
     state.mode = ws.mode || "run";
     state.ir = ws.ir || state.ir;
     state.opt = ws.opt || "0";
+    state.breakpoints = {};
+    if (ws.breakpoints && typeof ws.breakpoints === "object") {
+      Object.keys(ws.breakpoints).forEach(function (k) {
+        var v = ws.breakpoints[k];
+        if (Array.isArray(v)) state.breakpoints[k] = v.filter(function (n) { return typeof n === "number"; });
+      });
+    }
     $("stdin").value = ws.stdin || "";
   }
 
@@ -571,6 +870,36 @@
     $("stdin").addEventListener("input", saveSoon);
     $("stdin").addEventListener("keydown", function (e) { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); } });
     $("run").addEventListener("click", run);
+    $("debug").addEventListener("click", startDebug);
+    document.querySelectorAll("#debugbar [data-dbg]").forEach(function (b) {
+      b.addEventListener("click", function () { debugAction(b.dataset.dbg); });
+    });
+    $("debug-input").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var text = $("debug-input-text").value;
+      $("debug-input-text").value = "";
+      if (state.debug) debugCall("/api/debug/action", { action: "input", text: text });
+    });
+    $("gutter").addEventListener("click", function (e) {
+      var line = e.target && e.target.dataset && Number(e.target.dataset.line);
+      if (line) toggleBreakpoint(line);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "F9") {
+        e.preventDefault();
+        var ta = $("code"), line = ta.value.slice(0, ta.selectionStart).split("\n").length;
+        toggleBreakpoint(line);
+        return;
+      }
+      if (!state.debug) { if (e.key === "F5" && !e.shiftKey && !$("debug").disabled) { e.preventDefault(); startDebug(); } return; }
+      var map = { F5: e.shiftKey ? "stop" : "continue", F10: "step_over", F11: e.shiftKey ? "step_out" : "step_into" };
+      if (map[e.key]) { e.preventDefault(); debugAction(map[e.key]); }
+    });
+    window.addEventListener("pagehide", function () {
+      if (state.debug && navigator.sendBeacon) {
+        navigator.sendBeacon("/api/debug/action", JSON.stringify({ action: "stop", session: state.debug.session }));
+      }
+    });
     $("compare").addEventListener("click", compare);
     $("share").addEventListener("click", share);
     $("version").addEventListener("change", function () { setVersion(this.value, { keepFiles: true }).then(save); });

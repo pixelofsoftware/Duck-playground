@@ -205,3 +205,47 @@ button.icon { width: 32px; padding: 0; font-size: 16px; }
   .layout { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 60vh) minmax(320px, auto); }
   .controls { margin-left: 0; }
 }
+
+/* ---- debugger ---- */
+.gutter div { cursor: pointer; }
+.gutter div:hover { color: var(--text); }
+.gutter div.bp::before, .gutter div.bp-off::before {
+  content: ""; position: absolute; left: 6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #d23b30;
+}
+.gutter div.bp-off::before { background: transparent; border: 2px solid #d23b30; width: 6px; height: 6px; }
+.gutter div.current { color: var(--text); font-weight: 700; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.gutter div.current::after { content: "\25B6"; position: absolute; right: 1px; font-size: 9px; color: var(--accent-strong); }
+.highlight .line-current { background: color-mix(in srgb, var(--accent) 38%, transparent); display: inline-block; min-width: 100%; }
+#code[readonly] { caret-color: transparent; }
+.debugbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 7px 16px;
+  background: color-mix(in srgb, var(--tok-fn) 12%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--tok-fn) 40%, var(--border)); }
+.debug-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.debug-buttons button { height: 30px; }
+.debug-buttons button.danger { color: var(--error); }
+.debug-status { flex: 1; min-width: 200px; font-size: 13px; }
+.debug-state { font-weight: 600; }
+.debug-note { color: var(--warning); }
+.debug-input { display: flex; gap: 6px; }
+.debug-input input { height: 30px; min-width: 260px; padding: 0 8px; border: 1px solid var(--accent-strong); border-radius: 6px; background: var(--code-bg); font: 13px var(--mono); color: var(--text); }
+.dbg-section { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 10px 0 4px; display: flex; justify-content: space-between; align-items: center; }
+.dbg-section:first-child { margin-top: 0; }
+.dbg-section label { text-transform: none; letter-spacing: 0; font-size: 12px; cursor: pointer; }
+.stack-list { list-style: none; margin: 0; padding: 0; font: 13px var(--mono); }
+.stack-list li { padding: 3px 8px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.stack-list li:hover { background: var(--panel-2); }
+.stack-list li.selected { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.stack-list li.library { color: var(--muted); }
+.stack-list li .where { color: var(--muted); }
+.vars { font: 13px/20px var(--mono); }
+.vars details { margin-left: 16px; }
+.vars details > summary { margin-left: -16px; cursor: pointer; list-style: none; }
+.vars details > summary::-webkit-details-marker { display: none; }
+.vars details > summary::before { content: "\25B8"; display: inline-block; width: 16px; color: var(--muted); }
+.vars details[open] > summary::before { content: "\25BE"; }
+.vars > .leaf { padding-left: 16px; }
+.vars .leaf { padding-left: 2px; }
+.vars .vname { color: var(--tok-fn); }
+.vars .vtype { color: var(--muted); font-size: 12px; }
+.vars .temp .vname { color: var(--muted); font-style: italic; }
+.vars .changed > .vval, .vars details.changed > summary .vval { background: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 3px; }
+.dbg-help { color: var(--muted); font-size: 12px; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }

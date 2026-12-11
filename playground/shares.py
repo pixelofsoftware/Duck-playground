@@ -2,6 +2,7 @@
 keeps reproducing the same result after newer compilers are installed."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -20,7 +21,7 @@ class ShareStore:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self.path = path
         self._lock = threading.Lock()
-        with self._connect() as db:
+        with contextlib.closing(self._connect()) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, created REAL NOT NULL, "
                        "version TEXT, payload TEXT NOT NULL)")
 
@@ -31,7 +32,7 @@ class ShareStore:
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         if len(data.encode("utf-8")) > MAX_SHARE_BYTES:
             raise ValueError("Program too large to share.")
-        with self._lock, self._connect() as db:
+        with self._lock, contextlib.closing(self._connect()) as db, db:
             for _ in range(10):
                 share_id = "".join(secrets.choice(ALPHABET) for _ in range(10))
                 try:
@@ -45,7 +46,7 @@ class ShareStore:
     def load(self, share_id: str) -> Optional[dict]:
         if not share_id.isalnum() or len(share_id) > 32:
             return None
-        with self._connect() as db:
+        with contextlib.closing(self._connect()) as db:
             row = db.execute("SELECT created, payload FROM shares WHERE id = ?", (share_id,)).fetchone()
         if row is None:
             return None

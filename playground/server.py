@@ -10,6 +10,10 @@ API (JSON):
     POST /api/share    {version, files, stdin, mode}  -> {id}
     GET  /api/share/<id>
     GET  /api/health
+    POST /api/debug/start   {version, files, stdin, breakpoints: {file: [lines]}}  (Duckling 0.3+)
+    POST /api/debug/action  {session, action: continue|pause|step_over|step_into|step_out|input|
+                             breakpoints|stop, ...}
+    POST /api/debug/state   {session, since, wait, frame, temps}   (long poll while running)
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import compiler, sandbox
+from . import compiler, debugger, sandbox
 from .shares import ShareStore
 from .toolchains import ROOT, Registry, version_key
 
@@ -74,6 +78,8 @@ class App:
         self.gate = compiler.Gate(slots)
         self.limiter = RateLimiter(rate_per_minute)
         self.pool = ThreadPoolExecutor(max_workers=max(2, slots))
+        self.debug = debugger.DebugManager(self.std_cache, self.work_dir,
+                                           max_sessions=int(os.environ.get("DPG_DEBUG_SESSIONS", str(2 * slots))))
 
     def warm_up(self) -> None:
         """Compile the standard library of every installed version in the background."""
@@ -149,6 +155,44 @@ class App:
             items.append(dict(ex, files=files))
         return {"version": t.version, "from": chosen, "examples": items}
 
+    # ---- debugger ----------------------------------------------------------------------------
+    def debug_start(self, body: dict, client: str) -> dict:
+        t = self.toolchain(body.get("version"))
+        with self.gate:
+            return self.debug.start(t, body.get("files") or [], body.get("stdin") or "",
+                                    body.get("breakpoints"), client)
+
+    @staticmethod
+    def _view(body: dict) -> tuple:
+        frame = body.get("frame") if isinstance(body.get("frame"), int) else 0
+        return max(0, frame), bool(body.get("temps"))
+
+    def debug_action(self, body: dict) -> dict:
+        action = body.get("action")
+        if action == "stop":
+            sid = body.get("session")
+            if isinstance(sid, str):
+                self.debug.stop(sid)
+            return {"state": "exited", "message": "Debugging stopped.", "session": sid}
+        session = self.debug.get(body.get("session"))
+        if not isinstance(action, str):
+            raise debugger.DebugError("Missing 'action'.")
+        session.action(action, body)
+        if action in ("continue", "pause", "input", "next", "step_over", "step_into", "step_out"):
+            end = time.monotonic() + 2.0
+            session.wait_settled(2.0)
+            while session.stepping and time.monotonic() < end:
+                time.sleep(0.02)
+        return session.snapshot(*self._view(body))
+
+    def debug_state(self, body: dict) -> dict:
+        session = self.debug.get(body.get("session"))
+        since = body.get("since")
+        wait = body.get("wait") if isinstance(body.get("wait"), (int, float)) else 0
+        if isinstance(since, int) and wait > 0:
+            session.wait_change(since, min(float(wait), 10.0))
+        return session.snapshot(*self._view(body))
+
     def share(self, body: dict) -> dict:
         files = body.get("files") or []
         t = self.toolchain(body.get("version"))
@@ -219,6 +263,9 @@ def make_handler(app: App):
             try:
                 if url.path == "/api/toolchains":
                     data = app.registry.listing()
+                    for item in data["toolchains"]:
+                        t = app.registry.get(item["version"])
+                        item["language"]["debug"] = bool(t and debugger.debuggable(t))
                     data["sandbox"] = sandbox.describe()
                     return self.send_json(data)
                 if url.path == "/api/examples":
@@ -240,11 +287,15 @@ def make_handler(app: App):
 
         def do_POST(self):
             url = urlparse(self.path)
-            routes = {"/api/run": (app.run, 1), "/api/compare": (app.compare, 3), "/api/share": (app.share, 1)}
+            client = self.client()
+            routes = {"/api/run": (app.run, 1), "/api/compare": (app.compare, 3), "/api/share": (app.share, 1),
+                      "/api/debug/start": (lambda body: app.debug_start(body, client), 1),
+                      "/api/debug/action": (app.debug_action, 0.1),
+                      "/api/debug/state": (app.debug_state, 0.02)}
             if url.path not in routes:
                 return self.send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             action, cost = routes[url.path]
-            if not app.limiter.allow(self.client(), cost):
+            if not app.limiter.allow(client, cost):
                 return self.send_json({"error": "Too many requests, slow down a little."},
                                       HTTPStatus.TOO_MANY_REQUESTS)
             try:
@@ -285,6 +336,8 @@ def main(argv=None) -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        app.debug.stop_all()
 
 
 if __name__ == "__main__":

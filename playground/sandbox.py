@@ -193,3 +193,33 @@ def run(cmd: Sequence[str], cwd: str, limits: Limits, stdin: str = "", env: Opti
             pass
     return Result(exit_code=code, signal=sig, stdout=stdout, stderr=stderr, duration=round(duration, 3),
                   timed_out=timed_out, truncated=t1 or t2)
+
+
+def popen(cmd: Sequence[str], cwd: str, limits: Limits, env: Optional[dict] = None) -> subprocess.Popen:
+    """Start a long-lived sandboxed process with stdin/stdout pipes (the debug adapter).
+
+    The same isolation as run() applies (namespace, user, rlimits); the caller enforces wall-clock
+    limits and must call kill() when done. stderr is discarded."""
+    base_env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": cwd, "LANG": "C.UTF-8", "TMPDIR": cwd}
+    base_env.update(env or {})
+    return subprocess.Popen(_wrap(cmd, True), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=base_env, preexec_fn=_preexec(limits),
+                            close_fds=True, bufsize=0)
+
+
+def kill(proc: subprocess.Popen) -> None:
+    """Kill a process started by popen() together with everything it started."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    for pipe in (proc.stdin, proc.stdout):
+        try:
+            if pipe:
+                pipe.close()
+        except OSError:
+            pass

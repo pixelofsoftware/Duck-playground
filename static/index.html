@@ -36,6 +36,7 @@
       <select id="opt" title="LLVM optimisation level"></select>
     </label>
     <button id="run" class="primary" title="Ctrl+Enter">&#9654; Run</button>
+    <button id="debug" title="Run step by step: click line numbers to set breakpoints (F9). Duckling 0.3 and newer.">&#128027; Debug</button>
     <button id="compare" title="Run this program on every installed compiler version">Compare versions</button>
     <button id="share" title="Create a link to this program (keeps the compiler version)">Share</button>
     <label class="field">
@@ -47,6 +48,22 @@
 </header>
 
 <div id="banner" class="banner" hidden></div>
+
+<div id="debugbar" class="debugbar" hidden>
+  <div class="debug-buttons" role="toolbar" aria-label="Debugger">
+    <button data-dbg="continue" title="Continue to the next breakpoint (F5)">&#9654; Continue</button>
+    <button data-dbg="pause" title="Pause the running program">&#10074;&#10074; Pause</button>
+    <button data-dbg="step_over" title="Run this line, stop at the next one (F10)">&#8631; Step over</button>
+    <button data-dbg="step_into" title="Go into the function called on this line (F11)">&#8615; Step into</button>
+    <button data-dbg="step_out" title="Finish this function, stop in the caller (Shift+F11)">&#8613; Step out</button>
+    <button data-dbg="stop" class="danger" title="Stop debugging (Shift+F5)">&#9632; Stop</button>
+  </div>
+  <div class="debug-status"><span id="debug-state" class="debug-state"></span> <span id="debug-note" class="debug-note"></span></div>
+  <form id="debug-input" class="debug-input" hidden>
+    <input id="debug-input-text" type="text" autocomplete="off" placeholder="Type a line of input">
+    <button type="submit">Send</button>
+  </form>
+</div>
 
 <main class="layout">
   <section class="pane editor-pane">
@@ -72,11 +89,13 @@
       <button data-out="compiler">Compiler</button>
       <button data-out="ir">IR</button>
       <button data-out="compare">Compare</button>
+      <button data-out="debugger">Debugger</button>
     </div>
     <div class="out-panels">
       <div class="out-panel" id="out-output"><div class="placeholder">Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to compile and run.</div></div>
       <div class="out-panel" id="out-compiler" hidden></div>
       <div class="out-panel" id="out-ir" hidden><div class="placeholder">Choose the IR mode to see how the compiler lowers your program: HIR → MIR → LIR → LLVM IR → assembly.</div></div>
+      <div class="out-panel" id="out-debugger" hidden><div class="placeholder">Click line numbers to set breakpoints (red dots), then press <strong>Debug</strong>. The program stops at each breakpoint; this tab then shows the call stack and the values of variables. Works with Duckling 0.3 and newer.</div></div>
       <div class="out-panel" id="out-compare" hidden><div class="placeholder">"Compare versions" runs your program with every installed compiler, so you can see what changed between releases.</div></div>
     </div>
     <div class="status" id="status">Ready.</div>
