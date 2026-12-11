@@ -1,0 +1,25 @@
+# systemd unit. Install:
+#   sudo cp -r . /opt/duckling-playground
+#   sudo cp deploy/duckling-playground.service deploy/duckling-toolchains-sync.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now duckling-playground duckling-toolchains-sync.timer
+# Runs as root only so the sandbox can create network namespaces and switch student programs
+# to the unprivileged user 'nobody'. Put a reverse proxy (nginx, Caddy) with TLS in front.
+[Unit]
+Description=Duckling Playground
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/duckling-playground
+ExecStart=/usr/bin/python3 -m playground.server --host 127.0.0.1 --port 8080
+Environment=DPG_STATE_DIR=/var/lib/duckling-playground DPG_WORK_DIR=/var/tmp/duckling-playground
+Environment=DPG_TRUST_PROXY=1
+Restart=on-failure
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=/var/lib/duckling-playground /var/tmp/duckling-playground
+StateDirectory=duckling-playground
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,10 @@
-# Buduje pakiet oficjalnym wydaniem Ducklinga i uruchamia testy wyjścia (scripts/test.sh).
+# Dwa zadania:
+#  build-and-test - pakiet Ducklinga z szablonu (src/, tests/cases/) na oficjalnym wydaniu Ducklinga;
+#  playground     - wszystkie wersje kompilatora z toolchains.json (sprawdzane SHA-256), testy
+#                   playgroundu i każdy przykład na każdej wersji.
 # Toolchain: https://github.com/ducktype-org/duckling/releases, sprawdzany sumą SHA-256.
-# Przy zmianie wersji zaktualizuj DUCKLING_VERSION i DUCKLING_SHA256 (suma pliku .tar.gz z wydania).
+# Przy zmianie wersji zaktualizuj DUCKLING_VERSION i DUCKLING_SHA256 (suma pliku .tar.gz z wydania);
+# wersje dla playgroundu dodaje `python3 scripts/toolchains.py sync` (zapisuje je w toolchains.json).
 name: CI
 
 on:
@@ -52,3 +56,28 @@ jobs:
 
       - name: Test
         run: scripts/test.sh --no-build
+
+  playground:
+    runs-on: ubuntu-24.04
+    env:
+      DPG_INSTALL_ROOT: ${{ github.workspace }}/../duckling-toolchains
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Duckling toolchains
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/../duckling-toolchains
+          key: duckling-toolchains-${{ hashFiles('toolchains.json') }}
+
+      - name: Install every compiler version from toolchains.json
+        run: python3 scripts/toolchains.py install --all
+
+      - name: Toolchains
+        run: python3 scripts/toolchains.py list
+
+      - name: Playground tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Examples on every compiler version
+        run: python3 scripts/check_examples.py --all

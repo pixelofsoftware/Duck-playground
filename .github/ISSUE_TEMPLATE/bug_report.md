@@ -13,6 +13,7 @@ labels: bug
 2. polecenie: `duck run < wejscie.in`
 
 **Środowisko**
+- w playgroundzie: link z przycisku **Share** (zawiera kod, wejście i wersję kompilatora)
 - `duckc --version`:
 - system:
 

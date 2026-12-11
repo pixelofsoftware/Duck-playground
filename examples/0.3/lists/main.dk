@@ -1,0 +1,38 @@
+# List[T]: read numbers, sort them (insertion sort) and print statistics.
+# Input: n followed by n integers.
+import core.builtins.*;
+
+fun insertion_sort(t: ref List[i64]) -> () = {
+    var i: i64 = 1;
+    while (i < t.length()) {
+        var x: i64 = t.at(i);
+        var j = i - 1;
+        while (j >= 0 and t.at(j) > x) {
+            t.at(j + 1) = t.at(j);
+            j -= 1;
+        }
+        t.at(j + 1) = x;
+        i += 1;
+    }
+}
+
+fun main() = {
+    var numbers: List[i64];
+    var n = builtin_input_i64();
+    var k: i64 = 0;
+    while (k < n) {
+        numbers.push(builtin_input_i64());
+        k += 1;
+    }
+    insertion_sort(&numbers);
+
+    var sum: i64 = 0;
+    k = 0;
+    print("sorted:");
+    while (k < numbers.length()) {
+        print(f" {numbers.at(k)}");
+        sum += numbers.at(k);
+        k += 1;
+    }
+    print(f"\nmin = {numbers.at(0)}, max = {numbers.at(n - 1)}, sum = {sum}\n");
+}

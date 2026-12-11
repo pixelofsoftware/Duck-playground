@@ -1,0 +1,20 @@
+# Submodule: everything declared here is visible as geometry.<name>.
+import core.builtins.*;
+
+class Point {
+    x: i64;
+    y: i64;
+}
+
+fun point(x: i64, y: i64) -> Point = {
+    var p: Point;
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+fun distance2(a: Point, b: Point) -> i64 = {
+    var dx = a.x - b.x;
+    var dy = a.y - b.y;
+    return dx * dx + dy * dy;
+}

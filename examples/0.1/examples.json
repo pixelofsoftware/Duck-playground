@@ -1,0 +1,5 @@
+[
+  {"id": "factorial", "title": "Factorial", "description": "Recursion with builtin I/O (0.1 style).", "files": ["main.dmf"], "stdin": "10"},
+  {"id": "fizzbuzz", "title": "FizzBuzz (numbers)", "description": "Nested if/else; 0.1 has no text output.", "files": ["main.dmf"], "stdin": ""},
+  {"id": "functions", "title": "Functions and floats", "description": "while loops, f64 and Newton's method.", "files": ["main.dmf"], "stdin": "36\n2"}
+]

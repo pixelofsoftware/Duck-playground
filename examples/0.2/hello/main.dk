@@ -1,0 +1,12 @@
+# Your first Duckling program.
+# Type your name in the "Input" panel, then press Run (Ctrl+Enter).
+import core.builtins.*;
+
+fun main() -> i64 = {
+    print("What is your name? ");
+    var name = builtin_input_string();
+    print("\nHello, ");
+    print(&name);   # &: pass a reference, a String is not copied implicitly
+    print("! Welcome to Duckling.\n");
+    return 0;   # in 0.2 main() should return the exit code explicitly
+}

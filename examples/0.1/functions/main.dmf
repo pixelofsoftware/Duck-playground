@@ -1,0 +1,27 @@
+# Functions, loops and floating point in 0.1.
+# Input: a number; prints its square root (Newton's method) and gcd(n, 84).
+fun gcd(a: i64, b: i64) -> i64 = {
+    while (b != 0) {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+fun sqrt(x: f64) -> f64 = {
+    var guess: f64 = x;
+    var i: i64 = 0;
+    while (i < 30) {
+        guess = (guess + x / guess) / 2.0;
+        i = i + 1;
+    }
+    return guess;
+}
+
+fun main() -> i64 = {
+    let n = builtin_input_i64();
+    builtin_output_f64(sqrt(builtin_input_f64()));
+    builtin_output_i64(gcd(n, 84));
+    return 0;
+}

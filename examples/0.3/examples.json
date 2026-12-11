@@ -1,0 +1,9 @@
+[
+  {"id": "hello", "title": "Hello, world", "description": "Printing and reading text.", "files": ["main.dk"], "stdin": "Ada"},
+  {"id": "factorial", "title": "Factorial", "description": "Recursion, loops and f-strings.", "files": ["main.dk"], "stdin": "10"},
+  {"id": "fizzbuzz", "title": "FizzBuzz", "description": "if / else if / else and the % operator.", "files": ["main.dk"], "stdin": ""},
+  {"id": "classes", "title": "Classes", "description": "Fields, methods and floating point.", "files": ["main.dk"], "stdin": ""},
+  {"id": "lists", "title": "Lists and sorting", "description": "List[i64], references and insertion sort.", "files": ["main.dk"], "stdin": "6\n5 3 9 1 7 2"},
+  {"id": "modules", "title": "Several files", "description": "A package with a submodule.", "files": ["main.dk", "geometry.dk"], "stdin": ""},
+  {"id": "script", "title": "Script on the DVM", "description": "A .dks script run by the Duckling Virtual Machine.", "files": ["main.dks"], "stdin": "12", "mode": "script"}
+]

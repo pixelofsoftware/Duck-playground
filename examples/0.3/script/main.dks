@@ -1,0 +1,9 @@
+# A Duckling script (.dks): statements at top level, no main().
+# Script mode compiles it and runs it on the Duckling Virtual Machine (DVM).
+fun square(x: i64) -> i64 = {
+    return x * x;
+}
+
+let n = builtin_input_i64();
+builtin_output_i64(square(n));
+builtin_output_i64(square(n) + 1);

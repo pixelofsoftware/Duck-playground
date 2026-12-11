@@ -1,0 +1,19 @@
+# FizzBuzz: multiples of 3 print Fizz, of 5 print Buzz, of both FizzBuzz.
+import core.builtins.*;
+
+fun main() -> i64 = {
+    var n: i64 = 1;
+    while (n <= 30) {
+        if (n % 15 == 0) {
+            print("FizzBuzz\n");
+        } else if (n % 3 == 0) {
+            print("Fizz\n");
+        } else if (n % 5 == 0) {
+            print("Buzz\n");
+        } else {
+            print(f"{n}\n");
+        }
+        n = n + 1;
+    }
+    return 0;   # in 0.2 main() should return the exit code explicitly
+}

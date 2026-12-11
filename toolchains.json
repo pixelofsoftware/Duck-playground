@@ -1,0 +1,36 @@
+{
+  "$comment": "Registry of Duckling compiler versions offered by the playground. Add a new release with: python3 scripts/toolchains.py add <version> (or 'sync' to pick up every new release automatically). Binaries are always verified against sha256 before they are installed.",
+  "install_root": "/opt/duckling/toolchains",
+  "release_url": "https://github.com/ducktype-org/duckling/releases/download/{tag}/duckling-{version}-linux-x86_64.tar.gz",
+  "release_notes_url": "https://github.com/ducktype-org/duckling/releases/tag/{tag}",
+  "default": "latest-stable",
+  "toolchains": [
+    {
+      "version": "0.3",
+      "tag": "v0.3",
+      "channel": "stable",
+      "released": "2026-10-08",
+      "sha256": "29217c598a348a89186ac058dbdc3bdb7efd2f8b55e718a89c1d1bf93a76885b",
+      "driver": "dk-package",
+      "notes": "Alpha. Adds the duck CLI and the DVM (VM_tc); core.builtins with print(), f-strings, List[T], classes."
+    },
+    {
+      "version": "0.2",
+      "tag": "v0.2",
+      "channel": "legacy",
+      "released": "2026-08-25",
+      "sha256": "51e2b9915adef26f84b953bacdc017a894cd2347954b2d2adc33ed5ed28cd50a",
+      "driver": "dk-package",
+      "notes": "Pre-alpha. First release with .dk modules, core and std libraries."
+    },
+    {
+      "version": "0.1",
+      "tag": "v0.1",
+      "channel": "legacy",
+      "released": "2026-03-28",
+      "sha256": "cbbb936aaf85f8634304bd993aa74193900e2f300dc2c91b1dd39005d47ecc97",
+      "driver": "dmf-package",
+      "notes": "First pre-alpha. Modules are .dmf files; only builtin_input_*/builtin_output_* for I/O; main() must return i64."
+    }
+  ]
+}

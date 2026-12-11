@@ -1,0 +1,22 @@
+# FizzBuzz with numbers only (0.1 cannot print text):
+# -3 = Fizz, -5 = Buzz, -15 = FizzBuzz.
+fun main() -> i64 = {
+    var n: i64 = 1;
+    while (n <= 15) {
+        if (n % 15 == 0) {
+            builtin_output_i64(-15);
+        } else {
+            if (n % 3 == 0) {
+                builtin_output_i64(-3);
+            } else {
+                if (n % 5 == 0) {
+                    builtin_output_i64(-5);
+                } else {
+                    builtin_output_i64(n);
+                }
+            }
+        }
+        n = n + 1;
+    }
+    return 0;
+}

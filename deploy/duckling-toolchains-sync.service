@@ -1,0 +1,10 @@
+# Installs new Duckling releases as they are published (verified by sha256). The running
+# playground picks them up without a restart; the newest release becomes the default.
+[Unit]
+Description=Install new Duckling compiler releases for the playground
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/duckling-playground
+ExecStart=/usr/bin/python3 scripts/toolchains.py sync
+ExecStartPost=/usr/bin/python3 scripts/check_examples.py --all

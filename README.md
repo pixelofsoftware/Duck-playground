@@ -1,116 +1,267 @@
-# my_project
+# Duckling Playground
 
 ![Napisane w Duckling](https://img.shields.io/badge/napisane%20w-Duckling-f2c94c)
-[![CI](https://github.com/pixelofsoftware/duckling-template/actions/workflows/ci.yml/badge.svg)](https://github.com/pixelofsoftware/duckling-template/actions/workflows/ci.yml)
+[![CI](https://github.com/pixelofsoftware/Duck-playground/actions/workflows/ci.yml/badge.svg)](https://github.com/pixelofsoftware/Duck-playground/actions/workflows/ci.yml)
 
-Szablon projektu w języku [Duckling](https://github.com/ducktype-org/duckling): pakiet `duck`, przykładowy moduł,
-testy wyjścia i CI, które buduje projekt oficjalnym wydaniem Ducklinga.
+A web playground where students write, compile and run programs in
+[Duckling](https://github.com/ducktype-org/duckling), with **every installed compiler version selectable**.
+Duckling is changing quickly (0.1 → 0.2 → 0.3 changed file formats, syntax and the standard library), so the
+playground treats the compiler version as part of every program: you pick it, share links remember it,
+and one click shows how the same code behaves on every release. The repository was created from
+[duckling-template](https://github.com/pixelofsoftware/duckling-template).
 
-> **Duckling** to nowy, statycznie typowany język programowania rozwijany przez DuckType.
-> Repozytorium języka: **https://github.com/ducktype-org/duckling**
-> · [dokumentacja](https://docs.duckling.pl/) · [strona](https://duckling.pl/) · [wydania](https://github.com/ducktype-org/duckling/releases)
-> · [społeczność](https://duckling.pl/get_involved/)
+> **Duckling** is a new statically typed programming language developed by DuckType.
+> Language repository: **https://github.com/ducktype-org/duckling**
+> · [documentation](https://docs.duckling.pl/) · [website](https://duckling.pl/) · [releases](https://github.com/ducktype-org/duckling/releases)
+> · [community](https://duckling.pl/get_involved/)
 >
-> Duckling jest w fazie alfa (v0.3): składnia i biblioteki wciąż się zmieniają.
+> Duckling is in alpha (v0.3): the syntax and libraries are still changing.
 
-## Jak użyć szablonu
+![Editor with a compile error marked in the gutter](docs/screenshots/error.png)
 
-Pełna instrukcja (procedury krok po kroku, co zmieniać w przyszłości, diagram): [docs/INSTRUKCJA.md](docs/INSTRUKCJA.md).
+## For students
 
-1. Na GitHubie kliknij **Use this template → Create a new repository**.
-2. Sklonuj nowe repozytorium i nadaj pakietowi własną nazwę (skrypt przestawia też odznakę CI na Twoje
-   repozytorium, jeśli ma ustawiony `origin` na GitHubie):
+1. Open the playground, pick an example or start typing in `main.dk`.
+2. Put anything your program reads (`builtin_input_i64()`, `builtin_input_string()`, …) in **Input**.
+3. **Run** (`Ctrl+Enter`). Errors are marked in the editor; click a message to jump to the line.
+4. **Compiler** picks the Duckling version. Newer versions accept more of the language; older
+   ones are there so you can open old exercises unchanged.
+5. **Compare versions** runs your program on every installed compiler: you see where a feature
+   appeared (for example `+=` or `List[T]` arrived in 0.3) or where behaviour changed.
+6. **Script (DVM)** runs a `main.dks` script (top-level statements, no `main`) on the Duckling VM.
+7. **IR** shows how the compiler lowers your program: HIR → MIR → LIR → LLVM IR → assembly.
+8. **Share** (`Ctrl+S`) gives a link. It stores the compiler version too, so your teacher sees the
+   exact result you saw, even after newer compilers are installed.
+9. **+ file** adds a module. From `main.dk` write `import geometry;` and use `geometry.point(...)`.
 
-   ```bash
-   scripts/init.sh moj_pakiet
-   ```
+Your code is kept in your browser between visits (local storage).
 
-   Nazwa musi być unikalna na Twoim komputerze: `duck` trzyma jedno środowisko na nazwę pakietu, więc dwa
-   projekty o tej samej nazwie w różnych katalogach się blokują (`duck build` zgłasza wtedy
-   „would overwrite the venv of the package at ...”; `duck build --overwrite` przejmuje środowisko).
-3. Zmień tytuł i opis w tym pliku, a w `LICENSE` właściciela praw.
-4. W ustawieniach repozytorium dodaj tematy (topics) `duckling` i `duckling-lang`.
+| Version | Files | What to know |
+|---|---|---|
+| 0.3 (stable) | `main.dk`, `*.dk`, `main.dks` | `print`, f-strings, `List[T]`, classes with methods, `+=` |
+| 0.2 | `main.dk`, `*.dk`, `main.dks` | no `+=`/`*=`, no `List`; let `main()` return `i64` (`return 0;`) |
+| 0.1 | `main.dmf` | numbers only via `builtin_output_i64` etc.; `main() -> i64`; error messages are often incomplete |
 
-## Wymagania
+![The same program on three compiler versions](docs/screenshots/compare.png)
 
-Duckling 0.3 ([wydanie v0.3](https://github.com/ducktype-org/duckling/releases/tag/v0.3)). Na Linuksie x86_64:
+## Running the server
+
+Requirements: Linux x86-64, Python 3.10+, `gcc` (Duckling links programs with it), glibc ≥ 2.38
+(Ubuntu 24.04 or newer), `util-linux` (`unshare`, `setpriv`). No Python packages are needed.
 
 ```bash
-curl -fsSLO https://github.com/ducktype-org/duckling/releases/download/v0.3/duckling-0.3-linux-x86_64.tar.gz
-tar -xzf duckling-0.3-linux-x86_64.tar.gz
-cd duckling-0.3-linux-x86_64 && ./install.py      # instaluje do ~/.local/share/duckling i dopisuje PATH
+python3 scripts/toolchains.py install --all     # download + sha256-verify every version in toolchains.json
+python3 scripts/check_examples.py               # every bundled example compiles and runs on its version
+python3 -m playground.server --host 0.0.0.0 --port 8080
 ```
 
-Na innych systemach zbuduj Ducklinga ze źródeł według instrukcji w
-[repozytorium języka](https://github.com/ducktype-org/duckling). Sprawdzenie: `duck --version`.
+Run it as root on a dedicated machine or container: the sandbox then runs student code as `nobody`
+in an empty network namespace (see [Security](#security)). Without root it still works, with weaker
+isolation. Deployment files: [`deploy/Dockerfile`](deploy/Dockerfile) and systemd units in
+[`deploy/`](deploy/) (server plus a daily timer that installs new Duckling releases).
 
-## Budowanie i uruchamianie
+| Option / variable | Default | Meaning |
+|---|---|---|
+| `--host` / `DPG_HOST` | `127.0.0.1` | listen address |
+| `--port` / `DPG_PORT` | `8080` | port |
+| `--state-dir` / `DPG_STATE_DIR` | `./var` | share links (SQLite) |
+| `--work-dir` / `DPG_WORK_DIR` | `/var/tmp/duckling-playground` | build directories, cached standard libraries |
+| `--slots` / `DPG_SLOTS` | CPU count | compilations at the same time |
+| `--rate` / `DPG_RATE` | `60` | runs per minute per client (0 = no limit) |
+| `DPG_TRUST_PROXY` | unset | take the client address from `X-Forwarded-For` (behind a reverse proxy) |
+| `DPG_INSTALL_ROOT` | from `toolchains.json` | where compiler versions are installed |
+
+## Managing compiler versions
+
+The playground never hard-codes a compiler. It offers every directory
+`/opt/duckling/toolchains/<version>/bin/duckc`, and [`toolchains.json`](toolchains.json) adds metadata:
+release channel (`stable`, `beta`, `nightly`, `legacy`), release date, SHA-256 of the official package,
+notes for students, and the **driver** (see below). The install root is rescanned when it changes, so
+**new versions appear without restarting the server**.
 
 ```bash
-duck build                              # program w .duck_build/dev/my_project
+python3 scripts/toolchains.py list
+python3 scripts/toolchains.py check                 # any new release on GitHub?
+python3 scripts/toolchains.py sync                  # register + install it; it becomes the stable default,
+                                                    # the previous stable becomes "legacy"
+python3 scripts/toolchains.py install 0.3 --force   # reinstall (atomic: students never see half an install)
+python3 scripts/toolchains.py add 0.4-rc1 --channel beta --sha256 <sum>
+python3 scripts/toolchains.py add-local ~/duckling/build/package --version nightly-2026-12-11 --channel nightly
+python3 scripts/toolchains.py set-default 0.3       # or latest-stable (default) / latest
+python3 scripts/toolchains.py remove 0.1 [--forget]
+python3 scripts/check_examples.py --all             # every example x every version: what does a release break?
+```
+
+Every download is checked against a SHA-256 sum, either the one pinned in `toolchains.json` or, for a
+new release, the `.sha256` file published next to the tarball (then pinned for later reinstalls). A
+mismatch aborts the install. Locally built compilers (`add-local`) are marked "not checksum-verified"
+in the UI.
+
+**Drivers.** The compiler's command line changes between generations: 0.1 compiles `.dmf` modules with
+no separate standard library, 0.2+ compile `.dk` packages against a core/std library and can print IR.
+[`playground/drivers.py`](playground/drivers.py) has one small class per generation (`dmf-package`,
+`dk-package`). A release that keeps the CLI needs only a `toolchains.json` entry (`sync` does it). A
+release that changes the CLI needs a new driver class; the old versions keep their old driver.
+
+**Examples per version** live in `examples/<version>/` with an `examples.json` index. A brand-new
+release without its own folder gets the examples of the newest older version that uses the same
+driver, marked as such in the UI. `check_examples.py --all` shows which ones need updating.
+
+## How it works
+
+```
+browser (static/: editor, highlighter, UI)          no framework, no build step, no external requests
+   │  JSON over HTTP
+playground/server.py      HTTP API, rate limit, concurrency gate, share links (SQLite)
+playground/toolchains.py  registry = toolchains.json ∪ installed directories (hot reload)
+playground/drivers.py     how to call each compiler generation; diagnostics parser
+playground/compiler.py    one request: validate → write files → duckc → run → collect output/IR
+playground/sandbox.py     isolation: netns, nobody, rlimits, timeouts, capped output
+scripts/toolchains.py     install/verify/sync compiler releases
+```
+
+Per request: a fresh job directory gets the sources in a package directory (`main/main.dk` +
+submodules) and a separate temp directory. `duckc compile_package` builds against the version's
+**cached core/std libraries** (compiled once per version at startup, which makes a typical compile
+about 0.1 s instead of 0.4 s), then the binary runs with the student's stdin. Diagnostics
+(`error[E0]: … > main.dk:3:18`) are parsed into structured records for the editor gutter, and server
+paths are removed from messages. The job directory is deleted afterwards.
+
+| API | |
+|---|---|
+| `GET /api/toolchains` | installed versions, channel, compiler build string, supported modes/IR/opt levels |
+| `GET /api/examples?version=` | example programs for a version |
+| `POST /api/run` | `{version, files:[{name,content}], stdin, mode: run\|script\|ir, ir, opt}` |
+| `POST /api/compare` | `{files, stdin, versions?}` → one result per version |
+| `POST /api/share`, `GET /api/share/<id>` | share links (pinned to the version) |
+
+## Design principles
+
+The design follows what established playgrounds for evolving languages do (Go Playground, Rust
+Playground, Compiler Explorer) and what a language project in the alpha phase needs:
+
+* **Reproducibility.** The compiler version is part of every request and share link; toolchains are
+  official, unmodified, checksum-verified packages; installs are atomic.
+* **Versions as data, not code.** Adding a release is a registry entry. Compiler generations are
+  isolated in drivers, so supporting 0.4 never breaks 0.1 exercises.
+* **Differential testing.** "Compare versions" and `check_examples.py --all` run the same program on
+  every release. That teaches students how a language evolves and shows maintainers regressions.
+* **Visible compiler pipeline.** HIR/MIR/LIR/LLVM/asm views make the compiler's stages concrete for
+  courses on language implementation.
+* **Good diagnostics.** Compiler messages are kept intact (colours included), errors are pinned to
+  the editor line, and the playground explains version-specific requirements (`main.dmf` vs `main.dk`)
+  before calling the compiler.
+* **Hermetic, bounded execution.** Duckling runs code at compile time on its VM, so both the
+  compiler and the program are sandboxed.
+* **No lock-in.** Python standard library and plain JavaScript only; easy to audit and to host.
+
+## Security
+
+| Layer | Compiler | Program |
+|---|---|---|
+| user | `nobody` (when the server runs as root) | `nobody` |
+| network | none (own network namespace) | none |
+| wall time | 30 s | 5 s |
+| CPU | 30 s | 5 s |
+| memory (address space) | 2 GiB | 512 MiB |
+| files written | 256 MiB each | 4 MiB each |
+| output kept | 256 KiB | 64 KiB |
+
+Also: a fresh directory per job, deleted afterwards; file names restricted to `[A-Za-z_][A-Za-z0-9_]*.(dk|dks|dmf)`;
+request size limits; a per-client rate limit; a bound on concurrent compilations; static files
+served with a strict Content-Security-Policy. For a public deployment also run the server in a
+container or VM of its own and behind a TLS reverse proxy. The isolation is checked by
+`tests/test_playground.py` (network blocked, `/etc` not writable, timeouts kill process groups,
+memory and output limits).
+
+## Compiler issues found while building this
+
+These are reproducible with the official binaries and are worked around here; worth reporting upstream:
+
+* **0.1–0.3:** when the working directory is inside `$TMPDIR` (for example under `/tmp`), `duckc`
+  aborts with `Cannot join absolute path` (0.1) or `Path is not a physical file` (0.3). The
+  playground keeps sources and the temp directory side by side.
+* **0.3:** `compile_package -a DIR` panics when `DIR` does not exist yet (in the above situation).
+* **0.1:** most diagnostics print `Template not found: type='error' ...` instead of the message.
+* **0.2:** `fun main() = {...}` exits with an arbitrary status; return an `i64` explicitly.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v    # sandbox, registry, pipeline on every installed version, HTTP API
+python3 scripts/check_examples.py --all     # examples x versions
+scripts/test.sh                             # the Duckling package from the template (see below)
+```
+
+## Duckling package from the template
+
+The repository keeps the template's `duck` package: `src/` (`src.dk` with `fun main()`, module
+`statystyki.dk`) with output tests in `tests/cases/`. It is a small local Duckling project (reads `n`
+numbers, prints their sum and maximum) and a smoke test of the stable toolchain in CI. It is what students
+move on to after the playground: the same code builds locally with `duck`.
+
+```bash
+duck build                              # program in .duck_build/dev/duckling_playground
 printf '3\n4 -2 10\n' | duck run        # suma: 12, maksimum: 10
+scripts/test.sh                         # each tests/cases/<name>.in against <name>.out (optional <name>.code)
 ```
 
-## Testy
+Modules of the package: `src.dk` uses `import statystyki;`; a module that uses another module imports it
+by package name, e.g. `import duckling_playground.statystyki;`. `quackfreeze.json` (frozen dependency
+versions) is committed.
 
-```bash
-scripts/test.sh
-```
-
-Każdy przypadek to para plików w `tests/cases/`: `nazwa.in` (wejście) i `nazwa.out` (oczekiwane wyjście).
-Opcjonalny `nazwa.code` to oczekiwany kod zakończenia (domyślnie 0), np. dla przypadków z błędnymi danymi.
-Skrypt buduje pakiet, uruchamia program na każdym wejściu i porównuje wyjście bajt w bajt. Nowy test to po
-prostu nowa para plików. Limit czasu na przypadek: `TEST_TIMEOUT=10` (sekundy).
-
-## Struktura
+## Structure
 
 ```
 .
-├── quackconfig.yaml        # nazwa i wersja pakietu (duck)
-├── src/
-│   ├── src.dk              # punkt wejścia: fun main()
-│   └── statystyki.dk       # przykładowy moduł: import statystyki;
-├── tests/cases/            # testy wyjścia: *.in i *.out
+├── playground/               # server: HTTP API, toolchain registry, compiler drivers, sandbox, share links
+├── static/                   # browser UI: editor, highlighter (plain JS/CSS, no build step)
+├── examples/<version>/       # example programs per compiler version + examples.json
+├── toolchains.json           # compiler versions: channel, release date, SHA-256, driver
 ├── scripts/
-│   ├── init.sh             # zmiana nazwy pakietu po utworzeniu repozytorium
-│   └── test.sh             # budowanie i testy
-├── docs/INSTRUKCJA.md      # instrukcja użytkownika szablonu
-├── .github/workflows/ci.yml  # CI: oficjalny Duckling 0.3, duck build, testy
-├── .gitattributes          # *.dk jako Duckling w statystykach GitHuba
+│   ├── toolchains.py         # install / verify / sync Duckling releases
+│   ├── check_examples.py     # every example on its version (or on all versions: --all)
+│   ├── init.sh               # template: rename the duck package
+│   └── test.sh               # template: build the package and run tests/cases
+├── tests/
+│   ├── test_playground.py    # playground tests (unittest)
+│   └── cases/                # output tests of the duck package
+├── src/                      # duck package from the template (src.dk, statystyki.dk)
+├── quackconfig.yaml, quackfreeze.json
+├── deploy/                   # Dockerfile, systemd units (server + daily release sync)
+├── docs/screenshots/
+├── .github/                  # CI, issue and pull request templates
+├── .gitattributes            # .dk/.dks/.dmf as Duckling in GitHub's language statistics
 └── .editorconfig
 ```
 
-Importy modułów pakietu: w `src.dk` wystarczy `import statystyki;`, ale moduł, który używa innego modułu,
-importuje go po nazwie pakietu, np. w `src/raport.dk`: `import my_project.statystyki;` (krótkie
-`import statystyki;` daje tam „Module not found”). `scripts/init.sh` zmienia też te importy.
-
-Po pierwszym `duck build` powstaje `quackfreeze.json` (zamrożone wersje zależności). Dodaj go do repozytorium.
-
 ## CI
 
-`.github/workflows/ci.yml` przy każdym pushu i pull requeście:
+`.github/workflows/ci.yml` runs on every push and pull request:
 
-1. pobiera oficjalne wydanie Ducklinga i sprawdza jego sumę SHA-256;
-2. buduje pakiet (`duck build`);
-3. uruchamia `scripts/test.sh`.
+1. **build-and-test** (from the template): downloads the official Duckling release, checks its SHA-256,
+   runs `duck build` and `scripts/test.sh`. When moving to a new Duckling version, update
+   `DUCKLING_VERSION` and `DUCKLING_SHA256`.
+2. **playground**: installs every compiler version from `toolchains.json` (SHA-256 checked, cached by the
+   file's hash), runs `tests/test_playground.py` and `scripts/check_examples.py --all`.
 
-Toolchain jest zapisywany w cache GitHub Actions. Przy zmianie wersji Ducklinga zaktualizuj w pliku
-`DUCKLING_VERSION` i `DUCKLING_SHA256`.
+GitHub Linguist does not know Duckling yet; `.gitattributes` names `.dk`, `.dks` and `.dmf` files as
+Duckling, and keeps helper scripts out of the language statistics.
 
-## Język repozytorium na GitHubie
+## License
 
-GitHub Linguist nie zna jeszcze Ducklinga, więc pasek języków go nie pokazuje. `.gitattributes` oznacza pliki
-`.dk` i `.dks` jako Duckling, a skrypty pomocnicze wyłącza ze statystyk. Gdy Linguist doda język, repozytoria
-zbudowane z tego szablonu zostaną rozpoznane bez zmian.
-
-## Licencja
-
-Kod tego szablonu: MIT (`LICENSE`). Duckling (kompilator, `duck`, biblioteki) ma własną licencję, DuckType Compiler
-License 1.0: zobacz [LICENSE.md w repozytorium języka](https://github.com/ducktype-org/duckling/blob/HEAD/LICENSE.md).
-Toolchain nie jest częścią tego repozytorium; CI pobiera go z oficjalnych wydań.
+Code of this repository: MIT (`LICENSE`). Duckling itself (compiler, `duck`, libraries) is under the
+[DuckType Compiler License 1.0](https://github.com/ducktype-org/duckling/blob/HEAD/LICENSE.md). The toolchain is
+not part of this repository: the playground and CI download unmodified official packages (license files
+included) and call `duckc` as a separate process, which that license permits (sections 5.1 and 5.2).
+Programs compiled in the playground belong to their authors (section 6.1). This project is not affiliated
+with or endorsed by DuckType.
 
 ---
 
-**English:** a GitHub template for [Duckling](https://github.com/ducktype-org/duckling) projects: a `duck`
-package with an example module, output tests (`scripts/test.sh`, `tests/cases/*.in|*.out`) and CI that builds with
-the official Duckling 0.3 release (SHA-256 checked). Click *Use this template*, then run `scripts/init.sh <name>`.
+**Po polsku:** playground dla języka [Duckling](https://github.com/ducktype-org/duckling): uczniowie piszą,
+kompilują i uruchamiają programy w przeglądarce i wybierają wersję kompilatora (0.1, 0.2, 0.3, kolejne
+wydania instaluje `python3 scripts/toolchains.py sync`). „Compare versions” uruchamia ten sam program na
+wszystkich wersjach, a link „Share” zapamiętuje wersję. Uruchomienie: `python3 scripts/toolchains.py install --all`,
+potem `python3 -m playground.server`. Repozytorium powstało z szablonu
+[duckling-template](https://github.com/pixelofsoftware/duckling-template).

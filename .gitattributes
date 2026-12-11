@@ -2,13 +2,17 @@
 # gdy go doda, pliki zostaną rozpoznane po rozszerzeniu, a te linie nazywają język jawnie.
 *.dk  linguist-language=Duckling
 *.dks linguist-language=Duckling
+*.dmf linguist-language=Duckling
 
 # Skrypty pomocnicze nie wliczają się do statystyk języków repozytorium.
+# (Kod playgroundu w playground/ i static/ to główny kod tego repozytorium, więc się wlicza.)
 *.sh linguist-vendored
-*.py linguist-vendored
+scripts/*.py linguist-vendored
 
 # Oczekiwane wyjścia testów porównujemy bajt w bajt: zawsze końce linii LF.
 tests/cases/* text eol=lf
 *.dk  text eol=lf
 *.dks text eol=lf
+*.dmf text eol=lf
 *.sh  text eol=lf
+*.py  text eol=lf

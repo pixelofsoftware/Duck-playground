@@ -1,0 +1,14 @@
+# Duckling 0.1 (pre-alpha): modules are .dmf files, main() returns i64 (the exit code)
+# and I/O uses builtin_input_* / builtin_output_* (one number per line).
+fun factorial(n: i64) -> i64 = {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fun main() -> i64 = {
+    let n = builtin_input_i64();
+    builtin_output_i64(factorial(n));
+    return 0;
+}

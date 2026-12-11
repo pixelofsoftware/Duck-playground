@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duckling Playground</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23f2c94c'/><circle cx='20' cy='12' r='2.2' fill='%23222'/><path d='M24 16h6l-6 3z' fill='%23e8833a'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <div class="title">Duckling Playground</div>
+      <div class="subtitle">write, compile and run Duckling in the browser</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <label class="field">
+      <span>Compiler</span>
+      <select id="version" title="Duckling compiler version"></select>
+    </label>
+    <div class="segmented" id="modes" role="tablist" aria-label="Mode">
+      <button data-mode="run" class="active" title="Compile to a native program and run it">Run</button>
+      <button data-mode="script" title="Run a .dks script on the Duckling Virtual Machine">Script (DVM)</button>
+      <button data-mode="ir" title="Show the compiler's intermediate representations">IR</button>
+    </div>
+    <label class="field" id="ir-field" hidden>
+      <span>Show</span>
+      <select id="ir-kind"></select>
+    </label>
+    <label class="field">
+      <span>Opt</span>
+      <select id="opt" title="LLVM optimisation level"></select>
+    </label>
+    <button id="run" class="primary" title="Ctrl+Enter">&#9654; Run</button>
+    <button id="compare" title="Run this program on every installed compiler version">Compare versions</button>
+    <button id="share" title="Create a link to this program (keeps the compiler version)">Share</button>
+    <label class="field">
+      <span>Examples</span>
+      <select id="examples"><option value="">Load example…</option></select>
+    </label>
+    <button id="theme" class="icon" title="Toggle dark mode" aria-label="Toggle dark mode">&#9680;</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main class="layout">
+  <section class="pane editor-pane">
+    <div class="tabs" id="tabs"></div>
+    <div class="editor" id="editor">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code-wrap">
+        <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"
+                  aria-label="Source code"></textarea>
+      </div>
+    </div>
+    <div class="version-info" id="version-info"></div>
+  </section>
+
+  <section class="pane side-pane">
+    <div class="stdin-box">
+      <div class="pane-title">Input <small>(standard input)</small></div>
+      <textarea id="stdin" spellcheck="false" placeholder="Text your program reads with builtin_input_*()"></textarea>
+    </div>
+    <div class="out-tabs" role="tablist">
+      <button data-out="output" class="active">Output</button>
+      <button data-out="compiler">Compiler</button>
+      <button data-out="ir">IR</button>
+      <button data-out="compare">Compare</button>
+    </div>
+    <div class="out-panels">
+      <div class="out-panel" id="out-output"><div class="placeholder">Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to compile and run.</div></div>
+      <div class="out-panel" id="out-compiler" hidden></div>
+      <div class="out-panel" id="out-ir" hidden><div class="placeholder">Choose the IR mode to see how the compiler lowers your program: HIR → MIR → LIR → LLVM IR → assembly.</div></div>
+      <div class="out-panel" id="out-compare" hidden><div class="placeholder">"Compare versions" runs your program with every installed compiler, so you can see what changed between releases.</div></div>
+    </div>
+    <div class="status" id="status">Ready.</div>
+  </section>
+</main>
+
+<footer class="footer">
+  Runs the unmodified official <a href="https://github.com/ducktype-org/duckling/releases" target="_blank" rel="noopener">Duckling toolchains</a>
+  · <a href="https://docs.duckling.pl/" target="_blank" rel="noopener">Language documentation</a>
+  · Not affiliated with or endorsed by DuckType.
+  <span id="sandbox-info"></span>
+</footer>
+
+<script src="/static/highlight.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

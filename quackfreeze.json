@@ -1,0 +1,9 @@
+{
+  "root": {
+    "name": "duckling_playground",
+    "version": "0.1.0",
+    "features": [],
+    "dependencies": []
+  },
+  "dependencies": []
+}

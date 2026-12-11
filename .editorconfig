@@ -6,7 +6,7 @@ end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[*.{dk,dks}]
+[*.{dk,dks,dmf}]
 indent_style = space
 indent_size = 4
 
@@ -16,3 +16,11 @@ indent_size = 2
 
 [tests/cases/*]
 trim_trailing_whitespace = false
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{js,css,html,json}]
+indent_style = space
+indent_size = 2

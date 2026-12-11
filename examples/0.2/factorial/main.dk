@@ -1,0 +1,29 @@
+# Recursion and iteration side by side.
+# Duckling 0.2 has no compound assignment (+=, *=) yet: write x = x + 1.
+# Input: one number n (try 20; 21! no longer fits in i64).
+import core.builtins.*;
+
+fun factorial_rec(n: i64) -> i64 = {
+    if (n <= 1) return 1;
+    return n * factorial_rec(n - 1);
+}
+
+fun factorial_loop(n: i64) -> i64 = {
+    var result: i64 = 1;
+    var k: i64 = 2;
+    while (k <= n) {
+        result = result * k;
+        k = k + 1;
+    }
+    return result;
+}
+
+fun main() -> i64 = {
+    var n = builtin_input_i64();
+    var i: i64 = 0;
+    while (i <= n) {
+        print(f"{i}! = {factorial_rec(i)} (loop: {factorial_loop(i)})\n");
+        i = i + 1;
+    }
+    return 0;   # in 0.2 main() should return the exit code explicitly
+}

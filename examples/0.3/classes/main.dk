@@ -1,0 +1,28 @@
+# Classes with fields and methods.
+import core.builtins.*;
+
+class Rectangle {
+    width: f64;
+    height: f64;
+
+    fun area() -> f64 = width * height;
+    fun perimeter() -> f64 = 2.0 * (width + height);
+    fun scale(factor: f64) -> () = {
+        width *= factor;
+        height *= factor;
+    }
+}
+
+fun make(w: f64, h: f64) -> Rectangle = {
+    var r: Rectangle;
+    r.width = w;
+    r.height = h;
+    return r;
+}
+
+fun main() = {
+    var r = make(3.0, 4.5);
+    print(f"area = {r.area()}, perimeter = {r.perimeter()}\n");
+    r.scale(2.0);
+    print(f"after scale(2): {r.width} x {r.height}, area = {r.area()}\n");
+}
