@@ -87,6 +87,8 @@ class App:
 
     # ---- API ---------------------------------------------------------------------------------
     def toolchain(self, version):
+        if version is not None and not isinstance(version, str):
+            raise compiler.RequestError("'version' must be a string such as \"0.3\".")
         t = self.registry.get(version)
         if t is None:
             installed = ", ".join(x.version for x in self.registry.all()) or "none"
@@ -96,7 +98,7 @@ class App:
     def run(self, body: dict) -> dict:
         t = self.toolchain(body.get("version"))
         with self.gate:
-            return compiler.execute(t, body.get("files") or [], stdin=str(body.get("stdin") or ""),
+            return compiler.execute(t, body.get("files") or [], stdin=body.get("stdin") or "",
                                     mode=body.get("mode") or "run", ir=body.get("ir"),
                                     opt=str(body.get("opt") or "0"), std_cache=self.std_cache,
                                     workdir_base=self.work_dir)
@@ -150,16 +152,20 @@ class App:
     def share(self, body: dict) -> dict:
         files = body.get("files") or []
         t = self.toolchain(body.get("version"))
-        compiler.validate(files, str(body.get("stdin") or ""), body.get("mode") or "run", t)
+        compiler.validate(files, body.get("stdin") or "", body.get("mode") or "run", t, body.get("ir"))
         payload = {"version": t.version, "files": [{"name": f["name"], "content": f["content"]} for f in files],
                    "stdin": str(body.get("stdin") or ""), "mode": body.get("mode") or "run",
-                   "ir": body.get("ir"), "opt": str(body.get("opt") or "0")}
+                   "ir": body.get("ir") if isinstance(body.get("ir"), str) else None, "opt": str(body.get("opt") or "0")}
         return {"id": self.shares.save(payload)}
 
 
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DucklingPlayground/1.0"
+        server_version = "DucklingPlayground"
+
+        def version_string(self):
+            # The default adds "Python/3.x.y"; don't tell clients which Python version runs here.
+            return self.server_version
 
         def log_message(self, fmt, *args):
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))

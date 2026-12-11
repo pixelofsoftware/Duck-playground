@@ -29,17 +29,25 @@ class RequestError(ValueError):
     """A problem with the request itself (shown to the student, HTTP 400)."""
 
 
-def validate(files: List[dict], stdin: str, mode: str, toolchain: Toolchain) -> None:
+def validate(files: List[dict], stdin: str, mode: str, toolchain: Toolchain, ir: Optional[str] = None) -> None:
     driver = toolchain.driver
-    if mode not in driver.describe()["modes"]:
+    if not isinstance(mode, str) or mode not in driver.describe()["modes"]:
         raise RequestError(f"Duckling {toolchain.version} does not support mode '{mode}'.")
+    if mode == "ir" and (not isinstance(ir, str) or ir not in driver.ir_kinds):
+        raise RequestError(f"Duckling {toolchain.version} can show: {', '.join(driver.ir_kinds)}.")
+    if not isinstance(stdin, str):
+        raise RequestError("Standard input must be text.")
     if not files:
         raise RequestError("No source files.")
+    if not isinstance(files, list):
+        raise RequestError("'files' must be a list of {name, content} objects.")
     if len(files) > MAX_FILES:
         raise RequestError(f"At most {MAX_FILES} files.")
     total = 0
     names = set()
     for f in files:
+        if not isinstance(f, dict):
+            raise RequestError("Each file must be an object with 'name' and 'content'.")
         name, content = f.get("name"), f.get("content")
         if not isinstance(name, str) or not isinstance(content, str) or not FILENAME.match(name):
             raise RequestError(f"Invalid file name {name!r}: use letters, digits and _, "
@@ -121,12 +129,10 @@ def execute(toolchain: Toolchain, files: List[dict], stdin: str = "", mode: str 
             ir: Optional[str] = None, opt: str = "0", std_cache: Optional[StdCache] = None,
             workdir_base: Optional[str] = None) -> dict:
     """Compile (and unless mode == 'ir', run). Returns a JSON-ready dict."""
-    validate(files, stdin, mode, toolchain)
+    validate(files, stdin, mode, toolchain, ir)
     driver = toolchain.driver
     if opt not in driver.opt_levels:
         raise RequestError(f"Unknown optimisation level {opt!r}.")
-    if mode == "ir" and ir not in driver.ir_kinds:
-        raise RequestError(f"Duckling {toolchain.version} can show: {', '.join(driver.ir_kinds)}.")
 
     started = time.monotonic()
     cache = std_cache.path(toolchain) if std_cache else None

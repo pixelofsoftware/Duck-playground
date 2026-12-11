@@ -277,6 +277,32 @@ class Http(unittest.TestCase):
         self.assertEqual((loaded["version"], loaded["files"], loaded["stdin"]), (version, files, "x"))
         self.assertEqual(self.call("/api/share/doesnotexist")[0], 404)
 
+    def test_malformed_requests_are_400_not_500(self):
+        version = REGISTRY.default().version
+        ok_file = {"name": "main.dk", "content": ""}
+        bodies = [
+            {"version": version, "files": ["not-an-object"]},
+            {"version": version, "files": "main.dk"},
+            {"version": version, "files": {"name": "main.dk", "content": ""}},
+            {"version": version, "files": [ok_file], "stdin": ["x"]},
+            {"version": version, "files": [ok_file], "mode": ["run"]},
+            {"version": version, "files": [ok_file], "mode": "ir", "ir": {"x": 1}},
+            {"version": ["0.3"], "files": [ok_file]},
+            {"version": {"v": 1}, "files": [ok_file]},
+        ]
+        for path in ("/api/run", "/api/share"):
+            for body in bodies:
+                status, data = self.call(path, body)
+                self.assertEqual(status, 400, (path, body, data))
+                self.assertIn("error", data)
+        status, data = self.call("/api/compare", {"versions": [["0.3"]], "files": [ok_file]})
+        self.assertEqual(status, 200)
+        self.assertIn("error", data["results"][0])
+
+    def test_server_header_hides_python_version(self):
+        with urllib.request.urlopen(self.base + "/api/health") as resp:
+            self.assertEqual(resp.headers["Server"], "DucklingPlayground")
+
     def test_errors(self):
         self.assertEqual(self.call("/api/run", {"version": "9.9", "files": []})[0], 400)
         self.assertEqual(self.call("/api/run", {"version": "default", "files": [{"name": "../a.dk", "content": ""}]})[0], 400)
